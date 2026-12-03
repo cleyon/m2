@@ -5,7 +5,7 @@
 #*********************************************************** -*- mode: Awk -*-
 #
 #  File:        m2
-#  Time-stamp:  <2026-11-25 20:03:05 cleyon>
+#  Time-stamp:  <2026-12-02 23:04:16 cleyon>
 #  Author:      Christopher Leyon <cleyon@gmail.com>
 #  Created:     <2020-10-22 09:32:23 cleyon>
 #
@@ -44,7 +44,7 @@
 #*****************************************************************************
 
 BEGIN {
-    M2_VERSION = "6.3.4"
+    M2_VERSION = "6.3.5"
 
     # Specify a shell for m2 to use for running utility programs.
     # It is expected to be compatible with Bourne shell syntax:
@@ -2542,7 +2542,7 @@ function blk_new(block_type,
         # [0, "loop_end"]       @for
         # [0, "loop_incr"]      @for
         # [0, "loop_start"]     @for
-        # [0, "loop_type"]      *       @for, @foreach, @sforeach
+        # [0, "loop_type"]      *       @for, @foreach, @irp, @irpc
         # [0, "loop_var"]       *
         blktab[new_blknum, 0, "terminator"] = "^@__m2__::next$"
     } else if (block_type == BLK_IF) {
@@ -2960,7 +2960,8 @@ function blk_walk_FILE(opcode, blknum, seen_blk, indent)
     seen_blk[blknum] = TRUE
 }
 
-function blk_walk_FOR(opcode, blknum, seen_blk, indent)
+function blk_walk_FOR(opcode, blknum, seen_blk, indent,
+                      i)
 {
     if (opcode == OP_DELETE) {
         #print_stderr("walk_FOR: type=" blktab[blknum, 0, "loop_type"])
@@ -2974,6 +2975,15 @@ function blk_walk_FOR(opcode, blknum, seen_blk, indent)
         } else if (blktab[blknum, 0, "loop_type"] == "@__m2__::foreach") {
             delete blktab[blknum, 0, "level"]
             delete blktab[blknum, 0, "array_name"]
+
+        } else if (blktab[blknum, 0, "loop_type"] == "@__m2__::irp") {
+            for (i = 1; i <= blktab[blknum, 0, "nval"]; i++)
+                delete blktab[blknum, i, "val"]
+            delete blktab[blknum, 0, "nval"]
+
+        } else if (blktab[blknum, 0, "loop_type"] == "@__m2__::irpc") {
+            delete blktab[blknum, 0, "chars"]
+
         }
 
         delete blktab[blknum, 0, "body_block"]
@@ -3868,13 +3878,15 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
 
                     # These commands create and ship out a new_block
                     # resulting from recursively parsing a new object.
-                    if (cmd == "case"   || cmd == "for"    || cmd == "foreach" ||
-                        cmd == "if"     || cmd == "newcmd" || cmd == "longdef" ||
-                        cmd == "unless" || cmd == "until"  || cmd == "while") {
+                    if (cmd == "case"    || cmd == "for"    || cmd == "foreach" ||
+                        cmd == "if"      || cmd == "irp"    || cmd == "irpc"    ||
+                        cmd == "longdef" || cmd == "newcmd" || cmd == "unless"  ||
+                        cmd == "until"   || cmd == "while") {
 
                         dbg__print("parse", 5, sprintf("(parse) [%s] DSTBLK()=%d CALLING parse__%s()", parser_label, DSTBLK(), cmd))
                         new_block = (cmd == "case")                    ? parse__case()    \
-                                  : (cmd == "for" || cmd == "foreach") ? parse__for()     \
+                                  : (cmd == "for" || cmd == "foreach" ||                  \
+                                     cmd == "irp" || cmd == "irpc")    ? parse__for(invoc_block) \
                                   : (cmd == "if"  || cmd == "unless")  ? parse__if()      \
                                   : (cmd == "longdef")                 ? parse__longdef() \
                                   : (cmd == "newcmd")                  ? parse__newcmd()  \
@@ -8970,20 +8982,25 @@ function xeq_cmd__filedefine(args,
 #
 #       for:     { VAR:name! START:integer END:integer :optional INCR:integer=1 }
 #       foreach: { VAR:name! NAME:name! }
+#       irp:     { VAR:name! :optional :repeat VAL:string }
+#       irpc:    { VAR:name! :optional CHARS:string }
 #
 #       - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 #
 #*****************************************************************************
 # @for     VAR START END [INCR]
 # @foreach VAR ARRAY
-function parse__for(                  for_block, body_block, pstat, incr, info, nparts, level, cmd, me)
+# @irp     VAR [VAL1 VAL2 ...]
+# @irpc    VAR [CHARS]
+function parse__for(invoc_block,
+                    for_block, body_block, pstat, incr, info, nparts, level, cmd, me,
+                    narg, nelem, i)
 {
     dbg__print("for", 5, sprintf("(parse__for) START dstblk=%d, mode=%s, $0='%s'",
                                 DSTBLK(), ppf__1flag(ATMODE()), $0))
+
     cmd = $1
     me = TOK_AT nam__unqualify(rest($1))
-    if (NF < 3)
-        error(sprintf("%s: Bad parameters%s", me, VERBOSE() ? TOK_NEWLINE $0 : EMPTY))
 
     raise_level()
 
@@ -9020,8 +9037,23 @@ function parse__for(                  for_block, body_block, pstat, incr, info, 
         blktab[for_block, 0, "ns"]         = info__get(info, "ns")
         blktab[for_block, 0, "level"]      = level
 
+    } else if (cmd == "@__m2__::irp") {
+        dbg__print("for", 9, "(parse__for) Found IRP: " $0)
+        narg  = int(blktab[invoc_block, 0, "narg"])
+        nelem = int(blktab[invoc_block, 0, "nelem"])
+        blktab[for_block, 0, "nval"] = nelem
+        if (narg > 1)
+            for (i = 1; i <= nelem; i++)
+                blktab[for_block, i, "val"] = blktab[invoc_block, narg, "elem", i]
+
+    } else if (cmd == "@__m2__::irpc") {
+        dbg__print("for", 9, "(parse__for) Found IRPC: " $0)
+        narg = int(blktab[invoc_block, 0, "narg"])
+        #print_stderr("IRPC narg=" narg)
+        blktab[for_block, 0, "chars"] = (narg > 1) ? blktab[invoc_block, narg, "value"] : EMPTY
+
     } else
-        panic("(parse__for) How did I get here?")
+        panic("(parse__for) How did I get here?  cmd='" cmd "'")
 
     dbg__print_block("for", 7, for_block, "(parse__for) for_block")
     stk_push(__parse_stack, for_block) # Push it on to the parse_stack
@@ -9081,8 +9113,15 @@ function xeq__BLK_FOR(for_block,
 
     if (blktab[for_block, 0, "loop_type"] == "@__m2__::for" )
         execute__for(for_block)
-    else
+    else if (blktab[for_block, 0, "loop_type"] == "@__m2__::foreach" )
         execute__foreach(for_block)
+    else if (blktab[for_block, 0, "loop_type"] == "@__m2__::irp" )
+        execute__irp(for_block)
+    else if (blktab[for_block, 0, "loop_type"] == "@__m2__::irpc" )
+        execute__irpc(for_block)
+    else
+        panic("(xeq__BLK_FOR) Invalid loop_type '" blktab[for_block, 0, "loop_type"] "'",
+              EMPTY, blktab[for_block, 0, "line"])
 }
 
 
@@ -9255,18 +9294,105 @@ function execute__foreach_list(for_block,
 }
 
 
+function execute__irp(for_block,
+                      body_block, loopvar, nval, i, new_level, want_break)
+{
+    loopvar =     blktab[for_block, 0, "loop_var"]
+    nval    = int(blktab[for_block, 0, "nval"])
+    body_block =  blktab[for_block, 0, "body_block"]
+    dbg__print_block("for", 7, for_block, "(execute__irp) for_block")
+    dbg__print_block("for", 7, body_block, "(execute__irp) body_block")
+
+    # Run the loop
+    for (i = 1; i <= nval; i++) {
+        # print_stderr("(execute__irp) i=" i ", v='" blktab[for_block, i, "val"] "'")
+        new_level = raise_level()
+        nam_ll_write_ns(NS(), loopvar, new_level, TYPE_SYMBOL FLAG_READONLY)
+        sym_ll_write_ns(NS(), loopvar, NOKEY, new_level, blktab[for_block, i, "val"])
+        dbg__print("for", 5, sprintf("(execute__irp) CALLING execute__block(%d)", body_block))
+        execute__block(body_block)
+        dbg__print("for", 5, sprintf("(execute__irp) RETURNED FROM execute__block()"))
+        lower_level()
+
+        # Check for break or continue
+        if (flag_anytrue_p(__m2_config_flags, MODE_XEQ_BREAK MODE_XEQ_CONTINUE)) {
+            want_break = flag_1true_p(__m2_config_flags, MODE_XEQ_BREAK)
+            __m2_config_flags = flag_set_clear(__m2_config_flags,
+                                               MODE_XEQ_NORMAL,
+                                               MODE_XEQ_BREAK MODE_XEQ_CONTINUE MODE_XEQ_RETURN)
+            if (want_break)
+                break
+        }
+    }
+}
+
+
+function execute__irpc(for_block,
+                       body_block, loopvar, chars, i, new_level, len, want_break, c)
+{
+    loopvar    = blktab[for_block, 0, "loop_var"]
+    chars      = blktab[for_block, 0, "chars"]
+    body_block = blktab[for_block, 0, "body_block"]
+    dbg__print_block("for", 7, for_block, "(execute__irp) for_block")
+    dbg__print_block("for", 7, body_block, "(execute__irp) body_block")
+
+    # Run the loop
+    len = length(chars)
+    if (len == 0)
+        return
+    for (i = 1; i <= len; i++) {
+        c = substr(chars, i, 1)
+        #print_stderr("(execute__irpc) i=" i ", v='" c "'")
+        new_level = raise_level()
+        nam_ll_write_ns(NS(), loopvar, new_level, TYPE_SYMBOL FLAG_READONLY)
+        sym_ll_write_ns(NS(), loopvar, NOKEY, new_level, c)
+        dbg__print("for", 5, sprintf("(execute__irpc) CALLING execute__block(%d)", body_block))
+        execute__block(body_block)
+        dbg__print("for", 5, sprintf("(execute__irpc) RETURNED FROM execute__block()"))
+        lower_level()
+
+        # Check for break or continue
+        if (flag_anytrue_p(__m2_config_flags, MODE_XEQ_BREAK MODE_XEQ_CONTINUE)) {
+            want_break = flag_1true_p(__m2_config_flags, MODE_XEQ_BREAK)
+            __m2_config_flags = flag_set_clear(__m2_config_flags,
+                                               MODE_XEQ_NORMAL,
+                                               MODE_XEQ_BREAK MODE_XEQ_CONTINUE MODE_XEQ_RETURN)
+            if (want_break)
+                break
+        }
+    }
+}
+
+
 function ppf__for(for_block,
-                  buf, ltype)
+                  buf, ltype, nval, i, chars)
 {
     ltype = blktab[for_block, 0, "loop_type"]
     buf = ltype TOK_SPACE \
           blktab[for_block, 0, "loop_var"] TOK_SPACE
+
     if (ltype == "@__m2__::for")
         buf = buf blktab[for_block, 0, "loop_start"] TOK_SPACE \
                   blktab[for_block, 0, "loop_end"]   TOK_SPACE \
                   blktab[for_block, 0, "loop_incr"]  TOK_NEWLINE
-    else                        # foreach
+
+    else if (ltype == "@__m2__::foreach")
         buf = buf blktab[for_block, 0, "array_name"] TOK_NEWLINE
+
+    else if (ltype == "@__m2__::irp") {
+        nval = int(blktab[for_block, 0, "nval"])
+        if (nval > 0)
+            for (i = 1; i <= nval; i++)
+                buf = buf blktab[for_block, 2, "elem", i] TOK_SPACE
+        buf = chop(buf) TOK_NEWLINE
+
+    } else if (ltype == "@__m2__::irpc") {
+        chars = int(blktab[for_block, 0, "chars"])
+        if (length(chars) > 0)
+            buf = buf chars TOK_SPACE
+        buf = chop(buf) TOK_NEWLINE
+    }
+
     buf = buf ppf__block(blktab[for_block, 0, "body_block"]) TOK_NEWLINE
     buf = buf "@next "  blktab[for_block, 0, "loop_var"]
     return buf
@@ -10804,7 +10930,7 @@ function xeq_cmd__readonly(args,
 #
 #       @  R E T U R N
 #
-#       return { :optional VALUE:rest }
+#       return { :optional VAL:rest }
 #
 #       - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 #
@@ -10822,7 +10948,7 @@ function xeq_cmd__return(args)
         __return_value = EMPTY
     } else {
         __return_has_val_p = TRUE
-        __return_value = args["VALUE"]
+        __return_value = args["VAL"]
     }
     __m2_config_flags = flag_set_clear(__m2_config_flags,
                                        MODE_XEQ_RETURN,
@@ -14826,6 +14952,8 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
         TYPE_FUNCTION  "index"       "{ SYM:name! STRING:string }"                           SUBSEP \
         TYPE_COMMAND   "initialize"  "{ NAME:lval TEXT:rest }"                               SUBSEP \
         FLAG_IMMEDIATE "input"       "{ :optional NAME:name!=__INPUT__ }"                    SUBSEP \
+        FLAG_IMMEDIATE "irp"         "{ VAR:name! :optional :repeat VAL:string }"            SUBSEP \
+        FLAG_IMMEDIATE "irpc"        "{ VAR:name! :optional CHARS:string }"                  SUBSEP \
         TYPE_FUNCTION  "join"        "{ LIST:name! :optional FS:string }"                    SUBSEP \
         TYPE_COMMAND   "lappend"     "{ LIST:name! :repeat ITEM:string }"                    SUBSEP \
         TYPE_FUNCTION  "lc"          "{ SYM:name! }"                                         SUBSEP \
@@ -14857,7 +14985,7 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
         TYPE_COMMAND   "push"        "{ LIST:name! :repeat ITEM:string }"                    SUBSEP \
         TYPE_COMMAND   "readonly"    "{ NAME:name! }"                                        SUBSEP \
         TYPE_FUNCTION  "rem"         "{ :optional COMMENT:rest }"                            SUBSEP \
-        FLAG_IMMEDIATE "return"      "{ :optional VALUE:rest }"                              SUBSEP \
+        FLAG_IMMEDIATE "return"      "{ :optional VAL:rest }"                                SUBSEP \
         TYPE_FUNCTION  "right"       "{ SYM:name! :optional LENGTH:integer }"                SUBSEP \
         TYPE_FUNCTION  "rjust"       "{ SYM:name! :optional WIDTH:integer }"                 SUBSEP \
         TYPE_FUNCTION  "rot13"       "{ VAL:rest }"                                          SUBSEP \

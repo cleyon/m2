@@ -191,20 +191,20 @@ objdir=$(pwd)
 [ $debug = "true" ] && echo "objdir  is $objdir"
 new_M2="${objdir}"/m2
 if [ $busybox_awk = "true" ]; then
-    busybox awk -f $new_M2 /dev/null >/dev/null 2>&1
+    busybox awk -f "$new_M2" /dev/null >/dev/null 2>&1
     [ $? -eq 0 ] || framework_error "Error executing \"busybox awk -f $new_M2\""
 elif [ $gawk_trad = "true" ]; then
-    gawk --traditional -f $new_M2 /dev/null >/dev/null 2>&1
+    gawk --traditional -f "$new_M2" /dev/null >/dev/null 2>&1
     [ $? -eq 0 ] || framework_error "Error executing \"gawk --traditional -f $new_M2\""
 elif [ $mawk_trad = "true" ]; then
-    mawk -W traditional -f $new_M2 /dev/null >/dev/null 2>&1
+    mawk -W traditional -f "$new_M2" /dev/null >/dev/null 2>&1
     [ $? -eq 0 ] || framework_error "Error executing \"mawk -W traditional -f $new_M2\""
 else
     [ -f "${new_M2}" -a -x "${new_M2}" ] || framework_error "Error executing \"${new_M2}\""
 fi
 
 testdir="$(pwd)/tests"
-[ -d $testdir ] || framework_error "$testdir is not a directory"
+[ -d "$testdir" ] || framework_error "$testdir is not a directory"
 [ $debug = "true" ] && echo "testdir is $testdir"
 
 
@@ -262,7 +262,6 @@ run_test()
     local CATEGORY
     local SERIES
     local M2_FILE
-    local fail
     local test_id
     local saw_errors
     local TESTNAME
@@ -271,11 +270,13 @@ run_test()
     local curtime
     local elapsed
     local noted
+    local chk_exit_code
+    local chk_error_text
+    local chk_output_text
 
     CATEGORY="$1"
     SERIES="$2"
     M2_FILE="$3"
-    fail=0
     test_id=$(echo $CATEGORY/$SERIES | sed "s,${testdir}/,,")
     saw_errors=0
     hanging=0
@@ -350,44 +351,64 @@ run_test()
         # don't try to change them in TESTNAME.sh
         /bin/sh ${TESTNAME}.sh "$new_M2" "$M2_FILE" > ${TESTNAME}.actual_out 2> ${TESTNAME}.actual_err
     elif [ $busybox_awk = "true" ]; then
-        busybox awk -f $new_M2 init=0 $M2_FILE > ${TESTNAME}.actual_out 2> ${TESTNAME}.actual_err
+        busybox awk -f "$new_M2" init=0 $M2_FILE > ${TESTNAME}.actual_out 2> ${TESTNAME}.actual_err
     elif [ $gawk_trad = "true" ]; then
-        gawk --traditional -f $new_M2 init=0 $M2_FILE > ${TESTNAME}.actual_out 2> ${TESTNAME}.actual_err
+        gawk --traditional -f "$new_M2" init=0 $M2_FILE > ${TESTNAME}.actual_out 2> ${TESTNAME}.actual_err
     elif [ $mawk_trad = "true" ]; then
-        mawk -W traditional -f $new_M2 init=0 $M2_FILE > ${TESTNAME}.actual_out 2> ${TESTNAME}.actual_err
+        mawk -W traditional -f "$new_M2" init=0 $M2_FILE > ${TESTNAME}.actual_out 2> ${TESTNAME}.actual_err
     else
-        $new_M2 init=0 $M2_FILE > ${TESTNAME}.actual_out 2> ${TESTNAME}.actual_err
+        "$new_M2" init=0 $M2_FILE > ${TESTNAME}.actual_out 2> ${TESTNAME}.actual_err
     fi
     echo $? >${TESTNAME}.actual_exit
 
     #
+    ##  Three things are checked:
+    ##  1. Exit code
+    ##  2. Error text
+    ##  3. Output text
+    #
+    cmp -s ${TESTNAME}.actual_exit ${TESTNAME}.expected_exit
+      chk_exit_code=$?
+    cmp -s ${TESTNAME}.actual_err  ${TESTNAME}.expected_err
+      chk_error_text=$?
+    cmp -s ${TESTNAME}.actual_out  ${TESTNAME}.expected_out
+      chk_output_text=$?
+
+    if [ $chk_exit_code -eq 0 -a $chk_error_text -eq 0 -a $chk_output_text -eq 0 ]; then
+        # Test passed
+        echo "PASSED ***"
+        npass=$(expr $npass + 1)
+        rm -f ${TESTNAME}.actual_* ${TESTNAME}.expected_*
+        return
+    fi
+
+    # Test has failed, so dig into why
+    if [ $hanging -eq 1 ]; then
+        echo "FAILED ***"
+        hanging=0
+    fi
+    nfail=$(expr $nfail + 1)
+    rc=127
+    [ $noted -eq 0 -a -r ${TESTNAME}.note ] &&
+        echo " >> Note: $(cat ${TESTNAME}.note)"; noted=1
+
+    #
     ##  Check exit code
     #
-    if ! cmp -s ${TESTNAME}.actual_exit ${TESTNAME}.expected_exit; then
-        if [ $hanging -eq 1 ]; then
-            echo "FAILED ***"
-            hanging=0
-        fi
-        [ $noted -eq 0 -a -r ${TESTNAME}.note ] &&
-            echo " >> Note: $(cat ${TESTNAME}.note)"; noted=1
+    if [ $chk_exit_code -eq 0 ]; then
+        printf " >> Pass: Exit Code\n"
+    else
         printf " >> Fail: Exit Code (%s)\n" $testfile
         echo "    - Expected $(cat ${TESTNAME}.expected_exit) but got $(cat ${TESTNAME}.actual_exit)"
-        fail=$(expr $fail + 1)
-        rc=127
     fi
 
     #
     ##  Check error messages
     #
-    if ! cmp -s ${TESTNAME}.actual_err ${TESTNAME}.expected_err; then
-        if [ $hanging -eq 1 ]; then
-            echo "FAILED ***"
-            hanging=0
-        fi
-        [ $noted -eq 0 -a -r ${TESTNAME}.note ] &&
-            echo " >> Note: $(cat ${TESTNAME}.note)"; noted=1
+    if [ $chk_error_text -eq 0 ]; then
+        printf " >> Pass: Error Text\n"
+    else
         printf " >> Fail: Error Text (%s)\n" $testfile
-        fail=$(expr $fail + 1)
 
         if [ -f ${TESTNAME}.showdiff ]; then
             echo " >> Diff: Expected Errors vs Actual Errors"
@@ -399,21 +420,15 @@ run_test()
             cat_or_nodata ${TESTNAME}.actual_err
         fi
         saw_errors=1
-        rc=127
     fi
 
     #
     ##  Check actual output
     #
-    if ! cmp -s ${TESTNAME}.actual_out ${TESTNAME}.expected_out; then
-        if [ $hanging -eq 1 ]; then
-            echo "FAILED ***"
-            hanging=0
-        fi
-        [ $noted -eq 0 -a -r ${TESTNAME}.note ] &&
-            echo " >> Note: $(cat ${TESTNAME}.note)"; noted=1
+    if [ $chk_output_text -eq 0 ]; then
+        printf " >> Pass: Output Text\n"
+    else
         printf " >> Fail: Output Text (%s)\n" $testfile
-        fail=$(expr $fail + 1)
 
         if [ -f ${TESTNAME}.showdiff ]; then
             echo " >> Diff: Expected Output vs Actual Output"
@@ -428,19 +443,10 @@ run_test()
             echo "    - Actual/Expected Errors ($(lines ${TESTNAME}.actual_err))"
             cat_or_nodata ${TESTNAME}.actual_err
         fi
-        rc=127
     fi
 
-    if [ $fail -eq 0 ]; then
-        echo "PASSED ***"
-        npass=$(expr $npass + 1)
-        rm -f ${TESTNAME}.actual_*
-    else
-        [ $hanging -eq 1 ] && echo "FAILED ***"
-        nfail=$(expr $nfail + 1)
-        # Retain ${TESTNAME}.actual_* for further investigation
-    fi
     rm -f ${TESTNAME}.expected_*
+    # Retain ${TESTNAME}.actual_* for further investigation
 }
 
 test_something()

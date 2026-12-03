@@ -110,6 +110,8 @@ __m2__::incr	Command<System>
 __m2__::index	Function<System>
 __m2__::initialize	Command<System>
 __m2__::input	Command<System,Immediate>
+__m2__::irp	Command<System,Immediate>
+__m2__::irpc	Command<System,Immediate>
 __m2__::join	Function<System>
 __m2__::lappend	Command<System>
 __m2__::lc	Function<System>

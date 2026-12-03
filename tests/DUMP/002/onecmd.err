@@ -2,12 +2,12 @@
 @define FOO 1
 Begin
 @case m2::FOO
+@of 3
+Three
 @of 1
 One
 @of 2
 Two
-@of 3
-Three
 @otherwise
 Not matched
 @endcase

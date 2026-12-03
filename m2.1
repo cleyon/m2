@@ -956,6 +956,40 @@ If
 .Va NAME
 is omitted, value is stored in symbol
 .Va __INPUT__ .
+.It Ic @irp No "" Bro Ar VAR Ns No :name! :optional :repeat Ar VAL Ns :string Brc
+Execute a loop with
+.Va VAR
+taking on repeated values of
+.Va VAL .
+If no values are supplied,
+.Ic @irp
+silently does nothing.
+.Dq irp
+stands for
+.Dq Indefinite RePeat .
+Command format:
+.Bd -unfilled -offset indent -compact
+.Ic @irp Ar VAR [VAL ...]
+.No "   ..."
+.Ic @next Ar VAR
+.Ed
+.It Ic @irpc No "" Bro Ar VAR Ns No :name! :optional Ar CHARS Ns :string Brc
+Execute a loop with
+.Va VAR
+taking on each succeeding character in string
+.Va CHARS .
+If no characters are supplied,
+.Ic @irpc
+silently does nothing.
+.Dq irpc
+stands for
+.Dq Indefinite RePeat Character .
+Command format:
+.Bd -unfilled -offset indent -compact
+.Ic @irpc Ar VAR [CHARS]
+.No "   ..."
+.Ic @next Ar VAR
+.Ed
 .It Ic @list No "" Bro :repeat Ar LIST Ns No :name! Brc
 Declare
 .Va LIST
@@ -1049,6 +1083,12 @@ at run time.
 Every branch's
 .Va TEXT
 label must be unique.
+.Ic @of
+instances may be
+.Qq stacked ,
+whereby each succeeding
+.Va TEXT
+value becomes a match for the same eventual branch body.
 .It Ic @otherwise No "" Bro :void Brc
 Begin a new branch of an enclosing
 .Ic @case
@@ -1089,7 +1129,7 @@ See also
 Make
 .Va NAME
 unchangeable \(em cannot be undone.
-.It Ic @return No "" Bro :optional Ar VALUE Ns No :rest Brc
+.It Ic @return No "" Bro :optional Ar VAL Ns No :rest Brc
 Cease execution of a user command.
 .Ic @return
 is only valid inside a

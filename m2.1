@@ -976,7 +976,7 @@ Command format:
 .It Ic @irpc No "" Bro Ar VAR Ns No :name! :optional Ar CHARS Ns :string Brc
 Execute a loop with
 .Va VAR
-taking on each succeeding character in string
+taking on each successive character in string
 .Va CHARS .
 If no characters are supplied,
 .Ic @irpc
@@ -2727,6 +2727,13 @@ It is important to realize that even though a parameter may be marked
 .Cm :optional ,
 at the time the user command executes, every parameter will have been bound to
 a value.
+If the user declines to provide a value for an optional parameter,
+it will be given a default value, either that specified after the
+.Ql =
+or one appropriate for its type.
+It will not be in any way
+.Dq undefined ,
+the way a non-existent symbol is not defined.
 Parameters created with
 .Cm :repeat ,
 which accept multiple arguments, are instantiated as full-fledged Lists.

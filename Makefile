@@ -1,6 +1,6 @@
 .PHONY:	all man manview callgraph callgraph-full clean distclean lint tags \
 	bat funcs vars \
-	debug check test \
+	debug check test shellcheck \
 	check-quiet   test-quiet   quiet-check   quiet-test \
 	check-verbose test-verbose verbose-check verbose-test \
 	testlog testlog-verbose testlog-quiet
@@ -110,3 +110,6 @@ testlog-verbose:
 testlog testlog-quiet:
 	@timeout 90 /usr/bin/time nice ./check.sh </dev/null | grep -v 'PASSED \*\*\*$$' >test.log.`ts` 2>&1
 	@date
+
+shellcheck:
+	shellcheck -e SC2003,SC3043 --color=always check.sh

@@ -133,7 +133,7 @@ cat_or_nodata()
     local file
     file="$1"
     [ ! -f "$file" ] && framework_error "File '$file' does not exist"
-    [ -s "$file" ] && cat "$file" | sed 's/^/\t/' || printf "\t<NO_DATA>\n"
+    [ -s "$file" ] && < "$file" sed 's/^/\t/' || printf "\t<NO_DATA>\n"
 }
 
 
@@ -143,7 +143,7 @@ lines()
     local plural
     nline="$(wc -l "$@" 2>/dev/null | awk '{ print $1 }')"
     if [ -z "$nline" ]; then
-        echo "lines: Problem with '$@'"  1>&2
+        echo "lines: Problem with '" "$@" "'"  1>&2
         nline="0"
     fi
     [ "$nline" -ne 1 ] && plural="s" || plural=""
@@ -153,12 +153,16 @@ lines()
 
 summarize_tests()
 {
-    local pass_pct; pass_pct=0.0
-    local skip_pct; skip_pct=0.0
-    local fail_pct; fail_pct=0.0
-    local intr_pct; intr_pct=0.0
-    local intr;     intr="false"
-    local chk;      chk=$(expr "${npass:=0}" + "${nskip:=0}" + "${nfail:=0}" - "${ntest:=0}")
+    local pass_pct;     pass_pct=0.0
+    local skip_pct;     skip_pct=0.0
+    local fail_pct;     fail_pct=0.0
+    local intr_pct;     intr_pct=0.0
+    local intr;         intr="false"
+    local np;           np=${npass:=0}
+    local ns;           ns=${nskip:=0}
+    local nf;           nf=${nfail:=0}
+    local nt;           nt=${ntest:=0}
+    local chk;          chk=$(expr "$np" + "$ns" + "$nf" - "$nt")
 
     if [ "$chk" -eq -1 ]; then
         intr="true"
@@ -170,7 +174,7 @@ summarize_tests()
         pass_pct=$(echo "scale=5; $npass*100/$ntest" | bc)
         skip_pct=$(echo "scale=5; $nskip*100/$ntest" | bc)
         fail_pct=$(echo "scale=5; $nfail*100/$ntest" | bc)
-        if [ $intr = "true" ]; then
+        if [ "$intr" = "true" ]; then
             intr_pct=$(echo "scale=5; 1*100/$ntest" | bc)
         fi
     fi
@@ -178,39 +182,42 @@ summarize_tests()
     local plural
     [ "$ntest" -ne 1 ] && plural="s" || plural=""
     printf "!!! RESULTS SUMMARY: %d test%s:\n" "$ntest" "$plural"
-    [ $npass -gt 0 ]   && printf "!!!     %3d passed (%.2f%%)\n"  "$npass" "$pass_pct"
-    [ $nfail -gt 0 ]   && printf "!!!     %3d failed (%.2f%%)\n"  "$nfail" "$fail_pct"
-    [ $nskip -gt 0 ]   && printf "!!!     %3d skipped (%.2f%%)\n" "$nskip" "$skip_pct"
-    [ $intr = "true" ] && printf "!!!     %3d interrupted (%.2f%%)\n"   1  "$intr_pct"
+    [ "$npass" -gt 0 ]   && printf "!!!     %3d passed (%.2f%%)\n"  "$npass" "$pass_pct"
+    [ "$nfail" -gt 0 ]   && printf "!!!     %3d failed (%.2f%%)\n"  "$nfail" "$fail_pct"
+    [ "$nskip" -gt 0 ]   && printf "!!!     %3d skipped (%.2f%%)\n" "$nskip" "$skip_pct"
+    [ "$intr" = "true" ] && printf "!!!     %3d interrupted (%.2f%%)\n"   1  "$intr_pct"
 }
 
 
 # Check if we can run M2.  The *actual* test invocation is performed in
 # function run_test() below.
 objdir=$(pwd)
-[ $debug = "true" ] && echo "objdir  is $objdir"
+[ "$debug" = "true" ] && echo "objdir  is $objdir"
 new_M2="${objdir}"/m2
-if [ $busybox_awk = "true" ]; then
-    busybox awk -f "$new_M2" /dev/null >/dev/null 2>&1
-    [ $? -eq 0 ] || framework_error "Error executing \"busybox awk -f $new_M2\""
-elif [ $gawk_trad = "true" ]; then
-    gawk --traditional -f "$new_M2" /dev/null >/dev/null 2>&1
-    [ $? -eq 0 ] || framework_error "Error executing \"gawk --traditional -f $new_M2\""
-elif [ $mawk_trad = "true" ]; then
-    mawk -W traditional -f "$new_M2" /dev/null >/dev/null 2>&1
-    [ $? -eq 0 ] || framework_error "Error executing \"mawk -W traditional -f $new_M2\""
+if [ "$busybox_awk" = "true" ]; then
+    busybox awk -f "$new_M2" /dev/null >/dev/null 2>&1 \
+       || framework_error "Error executing \"busybox awk -f $new_M2\""
+elif [ "$gawk_trad" = "true" ]; then
+    gawk --traditional -f "$new_M2" /dev/null >/dev/null 2>&1 \
+       || framework_error "Error executing \"gawk --traditional -f $new_M2\""
+elif [ "$mawk_trad" = "true" ]; then
+    mawk -W traditional -f "$new_M2" /dev/null >/dev/null 2>&1 \
+       || framework_error "Error executing \"mawk -W traditional -f $new_M2\""
 else
-    [ -f "${new_M2}" -a -x "${new_M2}" ] || framework_error "Error executing \"${new_M2}\""
+    # [ -f "${new_M2}" -a -x "${new_M2}" ] || framework_error "Error executing \"${new_M2}\""
+    if [ ! -f "${new_M2}" ] || [ ! -x "${new_M2}" ]; then
+        framework_error "Error executing \"${new_M2}\""
+    fi
 fi
 
 testdir="$(pwd)/tests"
 [ -d "$testdir" ] || framework_error "$testdir is not a directory"
-[ $debug = "true" ] && echo "testdir is $testdir"
+[ "$debug" = "true" ] && echo "testdir is $testdir"
 
 
 test_all_categories()
 {
-    cd "$testdir"
+    cd "$testdir" || framework_error "Could not chdir to $testdir"
     for CATEGORY in [A-Z]*; do
         test_category "${CATEGORY}"
     done
@@ -222,8 +229,8 @@ test_category()
 {
     local CATEGORY
     CATEGORY="$1"
-    [ -d $CATEGORY ] || framework_error "$CATEGORY is not a category"
-    cd "$CATEGORY"
+    [ -d "$CATEGORY" ] || framework_error "$CATEGORY is not a category"
+    cd "$CATEGORY" || framework_error "Could not chdir to $CATEGORY"
     for SERIES in ???; do
         [ "$SERIES" = "???" ] && continue # if no numbered subdirectories
         test_series "${CATEGORY}" "${SERIES}"
@@ -240,17 +247,17 @@ test_series()
     CATEGORY="$1"
     SERIES="$2"
 
-    [ -d $SERIES ] || framework_error "$CATEGORY/$SERIES is not a series"
-    cd $SERIES
-    test_id=$(echo $CATEGORY/$SERIES | sed "s,${testdir}/,,")
+    [ -d "$SERIES" ] || framework_error "$CATEGORY/$SERIES is not a series"
+    cd "$SERIES" || framework_error "Could not chdir to $SERIES"
+    test_id=$(echo "$CATEGORY/$SERIES" | sed "s,${testdir}/,,")
     if [ -f test.disabled ]; then
         echo "*** SKIPPED: $test_id - Series disabled ***"
         cd ..
         return
     fi
     for M2_FILE in *.m2 ; do
-        [ $debug = "true" ] && echo "cwd is $(pwd)"
-        [ $debug = "true" ] && echo "path is \"$CATEGORY/$SERIES/$M2_FILE\""
+        [ "$debug" = "true" ] && echo "cwd is $(pwd)"
+        [ "$debug" = "true" ] && echo "path is \"$CATEGORY/$SERIES/$M2_FILE\""
         run_test "${CATEGORY}" "${SERIES}" "${M2_FILE}"
     done
     cd ..
@@ -267,63 +274,61 @@ run_test()
     local TESTNAME
     local testfile
     local hanging
-    local curtime
     local elapsed
     local noted
     local chk_exit_code
     local chk_error_text
     local chk_output_text
+    local linz
 
     CATEGORY="$1"
     SERIES="$2"
     M2_FILE="$3"
-    test_id=$(echo $CATEGORY/$SERIES | sed "s,${testdir}/,,")
+    test_id=$(echo "$CATEGORY/$SERIES" | sed "s,${testdir}/,,")
     saw_errors=0
     hanging=0
     noted=0
 
-    if [ ! -f $M2_FILE ]; then
+    if [ ! -f "$M2_FILE" ]; then
         M2_FILE="${M2_FILE}.m2"
-        if [ ! -f $M2_FILE ]; then
-            # curtime="$(date +%s)"; elapsed=$(echo "${curtime}-${time_begin}" | bc)
+        if [ ! -f "$M2_FILE" ]; then
             printf "*** TEST #%3d  %s ... SKIPPED: No test files ***\n" \
-                   $ntest "$test_id"
+                   "$ntest" "$test_id"
             return
         fi
     fi
 
-    ntest=$(expr $ntest + 1)
+    ntest=$(expr "$ntest" + 1)
     TESTNAME=$(echo "$M2_FILE" | sed 's,^.*/,,;s,\.m2$,,')   # remove CATEGORY and ext
-    [ $debug = "true" ] && echo "TESTNAME is $TESTNAME"
+    [ "$debug" = "true" ] && echo "TESTNAME is $TESTNAME"
     testfile="${test_id}/${TESTNAME}.m2"
-    # curtime="$(date +%s)"; elapsed=$(echo "${curtime}-${time_begin}" | bc)
     printf "*** TEST #%3d  %s ... " \
-           $ntest "$testfile"
+           "$ntest" "$testfile"
     hanging=1
 
     if [ ! -s "$M2_FILE" ]; then
         echo "SKIPPED: Empty test file ***"
-        nskip=$(expr $nskip + 1)
+        nskip=$(expr "$nskip" + 1)
         return
     fi
-    if [ -f ${TESTNAME}.disabled ]; then
+    if [ -f "${TESTNAME}.disabled" ]; then
         echo "SKIPPED: Test disabled ***"
-        nskip=$(expr $nskip + 1)
+        nskip=$(expr "$nskip" + 1)
         return
     fi
 
-    rm -f ${TESTNAME}.expected_* ${TESTNAME}.actual_*
+    rm -f "${TESTNAME}".expected_* "${TESTNAME}".actual_*
     trap '[ $hanging -eq 1 ] && echo; echo; echo "!!! TEST RUN: STOP"; echo "!!! TEST RUN STATUS: INTERRUPTED - Test run incomplete"; rm -f ${TESTNAME}.expected_* ${TESTNAME}.actual_*; summarize_tests; echo "!!! JOB END: $(date)"; time_end="$(date +%s)"; elapsed=$(echo "${time_end}-${time_begin}" | bc); echo "!!! ELAPSED TIME: $elapsed s"; exit 1' 1 2 3 15
 
     if [ ! -r "$M2_FILE" ]; then
         echo "FAILED: Unreadable test file ***"
-        nfail=$(expr $nfail + 1)
+        nfail=$(expr "$nfail" + 1)
         rc=127
         return
     fi
-    if [ ! -f ${TESTNAME}.out ]; then
+    if [ ! -f "${TESTNAME}.out" ]; then
         echo "FAILED: ${TESTNAME}.out does not exist ***"
-        nfail=$(expr $nfail + 1)
+        nfail=$(expr "$nfail" + 1)
         rc=127
         return
     fi
@@ -331,35 +336,35 @@ run_test()
     #
     ##  Stash any expected error output and exit code
     #
-    cp ${TESTNAME}.out ${TESTNAME}.expected_out
-    if [ -f ${TESTNAME}.exit ]; then
-        cp ${TESTNAME}.exit ${TESTNAME}.expected_exit
+    cp "${TESTNAME}.out" "${TESTNAME}.expected_out"
+    if [ -f "${TESTNAME}.exit" ]; then
+        cp "${TESTNAME}.exit" "${TESTNAME}.expected_exit"
     else
-        echo "0" >${TESTNAME}.expected_exit
+        echo "0" >"${TESTNAME}.expected_exit"
     fi
-    if [ -f ${TESTNAME}.err ]; then
-        cp ${TESTNAME}.err ${TESTNAME}.expected_err
+    if [ -f "${TESTNAME}.err" ]; then
+        cp "${TESTNAME}.err" "${TESTNAME}.expected_err"
     else
-        cp /dev/null ${TESTNAME}.expected_err
+        cp /dev/null "${TESTNAME}.expected_err"
     fi
 
     #
     ##  Run the test here
     #
-    if [ -r ${TESTNAME}.sh ]; then
+    if [ -r "${TESTNAME}.sh" ]; then
         # Since we set up stdout and stderr here,
         # don't try to change them in TESTNAME.sh
-        /bin/sh ${TESTNAME}.sh "$new_M2" "$M2_FILE" > ${TESTNAME}.actual_out 2> ${TESTNAME}.actual_err
-    elif [ $busybox_awk = "true" ]; then
-        busybox awk -f "$new_M2" init=0 $M2_FILE > ${TESTNAME}.actual_out 2> ${TESTNAME}.actual_err
-    elif [ $gawk_trad = "true" ]; then
-        gawk --traditional -f "$new_M2" init=0 $M2_FILE > ${TESTNAME}.actual_out 2> ${TESTNAME}.actual_err
-    elif [ $mawk_trad = "true" ]; then
-        mawk -W traditional -f "$new_M2" init=0 $M2_FILE > ${TESTNAME}.actual_out 2> ${TESTNAME}.actual_err
+        /bin/sh "${TESTNAME}.sh" "$new_M2" "$M2_FILE" > "${TESTNAME}.actual_out" 2> "${TESTNAME}.actual_err"
+    elif [ "$busybox_awk" = "true" ]; then
+        busybox awk -f "$new_M2" init=0 "$M2_FILE" > "${TESTNAME}.actual_out" 2> "${TESTNAME}.actual_err"
+    elif [ "$gawk_trad" = "true" ]; then
+        gawk --traditional -f "$new_M2" init=0 "$M2_FILE" > "${TESTNAME}.actual_out" 2> "${TESTNAME}.actual_err"
+    elif [ "$mawk_trad" = "true" ]; then
+        mawk -W traditional -f "$new_M2" init=0 "$M2_FILE" > "${TESTNAME}.actual_out" 2> "${TESTNAME}.actual_err"
     else
-        "$new_M2" init=0 $M2_FILE > ${TESTNAME}.actual_out 2> ${TESTNAME}.actual_err
+        "$new_M2" init=0 "$M2_FILE" > "${TESTNAME}.actual_out" 2> "${TESTNAME}.actual_err"
     fi
-    echo $? >${TESTNAME}.actual_exit
+    echo $? > "${TESTNAME}.actual_exit"
 
     #
     ##  Three things are checked:
@@ -367,57 +372,60 @@ run_test()
     ##  2. Error text
     ##  3. Output text
     #
-    cmp -s ${TESTNAME}.actual_exit ${TESTNAME}.expected_exit
+    cmp -s "${TESTNAME}.actual_exit" "${TESTNAME}.expected_exit"
       chk_exit_code=$?
-    cmp -s ${TESTNAME}.actual_err  ${TESTNAME}.expected_err
+    cmp -s "${TESTNAME}.actual_err"  "${TESTNAME}.expected_err"
       chk_error_text=$?
-    cmp -s ${TESTNAME}.actual_out  ${TESTNAME}.expected_out
+    cmp -s "${TESTNAME}.actual_out"  "${TESTNAME}.expected_out"
       chk_output_text=$?
 
-    if [ $chk_exit_code -eq 0 -a $chk_error_text -eq 0 -a $chk_output_text -eq 0 ]; then
+    # if [ "$chk_exit_code" -eq 0 -a "$chk_error_text" -eq 0 -a "$chk_output_text" -eq 0 ]; then
+    if [ "$chk_exit_code" -eq 0 ] && [ "$chk_error_text" -eq 0 ] && [ "$chk_output_text" -eq 0 ]; then
         # Test passed
         echo "PASSED ***"
-        npass=$(expr $npass + 1)
-        rm -f ${TESTNAME}.actual_* ${TESTNAME}.expected_*
+        npass=$(expr "$npass" + 1)
+        rm -f "${TESTNAME}".actual_* "${TESTNAME}".expected_*
         return
     fi
 
     # Test has failed, so dig into why
-    if [ $hanging -eq 1 ]; then
+    if [ "$hanging" -eq 1 ]; then
         echo "FAILED ***"
         hanging=0
     fi
-    nfail=$(expr $nfail + 1)
+    nfail=$(expr "$nfail" + 1)
     rc=127
-    [ $noted -eq 0 -a -r ${TESTNAME}.note ] &&
-        echo " >> Note: $(cat ${TESTNAME}.note)"; noted=1
+    [ "$noted" -eq 0 ] && [ -r "${TESTNAME}.note" ] &&
+        echo " >> Note: $(cat "${TESTNAME}".note)"; noted=1
 
     #
     ##  Check exit code
     #
-    if [ $chk_exit_code -eq 0 ]; then
+    if [ "$chk_exit_code" -eq 0 ]; then
         printf " >> Pass: Exit Code\n"
     else
-        printf " >> Fail: Exit Code (%s)\n" $testfile
-        echo "    - Expected $(cat ${TESTNAME}.expected_exit) but got $(cat ${TESTNAME}.actual_exit)"
+        printf " >> Fail: Exit Code (%s)\n" "$testfile"
+        echo "    - Expected $(cat "${TESTNAME}".expected_exit) but got $(cat "${TESTNAME}".actual_exit)"
     fi
 
     #
     ##  Check error messages
     #
-    if [ $chk_error_text -eq 0 ]; then
+    if [ "$chk_error_text" -eq 0 ]; then
         printf " >> Pass: Error Text\n"
     else
-        printf " >> Fail: Error Text (%s)\n" $testfile
+        printf " >> Fail: Error Text (%s)\n" "$testfile"
 
-        if [ -f ${TESTNAME}.showdiff ]; then
+        if [ -f "${TESTNAME}.showdiff" ]; then
             echo " >> Diff: Expected Errors vs Actual Errors"
-            diff ${diff_opt} ${TESTNAME}.expected_err ${TESTNAME}.actual_err | sed 's/^/\t/'
+            diff "${diff_opt}" "${TESTNAME}.expected_err" "${TESTNAME}.actual_err" | sed 's/^/\t/'
         else
-            echo "    - Expected Errors ($(lines ${TESTNAME}.expected_err))"
-            cat_or_nodata ${TESTNAME}.expected_err
-            echo "    - Actual Errors ($(lines ${TESTNAME}.actual_err))"
-            cat_or_nodata ${TESTNAME}.actual_err
+            linz=$(lines "${TESTNAME}.expected_err")
+            echo "    - Expected Errors ($linz)"
+            cat_or_nodata "${TESTNAME}.expected_err"
+            linz=$(lines "${TESTNAME}.actual_err")
+            echo "    - Actual Errors (%linz)"
+            cat_or_nodata "${TESTNAME}.actual_err"
         fi
         saw_errors=1
     fi
@@ -425,27 +433,30 @@ run_test()
     #
     ##  Check actual output
     #
-    if [ $chk_output_text -eq 0 ]; then
+    if [ "$chk_output_text" -eq 0 ]; then
         printf " >> Pass: Output Text\n"
     else
-        printf " >> Fail: Output Text (%s)\n" $testfile
+        printf " >> Fail: Output Text (%s)\n" "$testfile"
 
-        if [ -f ${TESTNAME}.showdiff ]; then
+        if [ -f "${TESTNAME}.showdiff" ]; then
             echo " >> Diff: Expected Output vs Actual Output"
-            diff ${diff_opt} ${TESTNAME}.expected_out ${TESTNAME}.actual_out | sed 's/^/\t/'
+            diff "${diff_opt}" "${TESTNAME}.expected_out" "${TESTNAME}.actual_out" | sed 's/^/\t/'
         else
-            echo "    - Expected Output ($(lines ${TESTNAME}.expected_out))"
-            cat_or_nodata ${TESTNAME}.expected_out
-            echo "    - Actual Output ($(lines ${TESTNAME}.actual_out))"
-            cat_or_nodata ${TESTNAME}.actual_out
+            linz=$(lines "${TESTNAME}.expected_out")
+            echo "    - Expected Output ($linz)"
+            cat_or_nodata "${TESTNAME}.expected_out"
+            linz=$(lines "${TESTNAME}.actual_out")
+            echo "    - Actual Output ($linz)"
+            cat_or_nodata "${TESTNAME}.actual_out"
         fi
-        if [ $saw_errors -eq 0 -a -s ${TESTNAME}.actual_err ]; then
-            echo "    - Actual/Expected Errors ($(lines ${TESTNAME}.actual_err))"
-            cat_or_nodata ${TESTNAME}.actual_err
+        if [ "$saw_errors" -eq 0 ] && [ -s "${TESTNAME}.actual_err" ]; then
+            linz=$(lines "${TESTNAME}.actual_err")
+            echo "    - Actual/Expected Errors ($linz)"
+            cat_or_nodata "${TESTNAME}.actual_err"
         fi
     fi
 
-    rm -f ${TESTNAME}.expected_*
+    rm -f "${TESTNAME}".expected_*
     # Retain ${TESTNAME}.actual_* for further investigation
 }
 
@@ -459,29 +470,29 @@ test_something()
     # Consolidate, remove trailing, then count slashes
     testwhat=$(echo "$1" | tr -s /)
     testwhat=${testwhat%/}
-    slashes=$(echo "$testwhat" | tr -dc / | wc -c | tr -dc [0-9])
-    [ $debug = "true" ] && echo "slashes=$slashes"
+    slashes=$(echo "$testwhat" | tr -dc / | wc -c | tr -dc '0-9')
+    [ "$debug" = "true" ] && echo "slashes=$slashes"
 
 
     case $slashes in
         0) category=$testwhat
-           cd "$testdir"
-           test_category $category
+           cd "$testdir" || framework_error "Could not chdir to $testdir"
+           test_category "$category"
            cd ..
            ;;
-        1) category=$(echo $testwhat | awk -F/ '{ print $1 }')
-           series=$(echo $testwhat | awk -F/ '{ print $2 }')
+        1) category=$(echo "$testwhat" | awk -F/ '{ print $1 }')
+           series=$(echo "$testwhat" | awk -F/ '{ print $2 }')
            [ -d "$testdir/$category" ] || framework_error "$category is not a category"
-           cd "$testdir/$category"
-           test_series $category $series
+           cd "$testdir/$category" || framework_error "Could not chdir to $testdir/$category"
+           test_series "$category" "$series"
            cd ../..
            ;;
-        2) category=$(echo $testwhat | awk -F/ '{ print $1 }')
-           series=$(echo $testwhat | awk -F/ '{ print $2 }')
+        2) category=$(echo "$testwhat" | awk -F/ '{ print $1 }')
+           series=$(echo "$testwhat" | awk -F/ '{ print $2 }')
            [ -d "$testdir/$category/$series" ] || framework_error "$category/$series is not a series"
-           cd "$testdir/$category/$series"
-           file=$(echo $testwhat | awk -F/ '{ print $3 }')
-           run_test $category $series $file
+           cd "$testdir/$category/$series" || framework_error "Could not chdir to $testdir/$category/$series"
+           file=$(echo "$testwhat" | awk -F/ '{ print $3 }')
+           run_test "$category" "$series" "$file"
            cd ../../..
            ;;
         *) framework_error "Invocation error: Bad # slashes" ;;
@@ -489,7 +500,7 @@ test_something()
 }
 
 
-if [ $debug = "true" ]; then
+if [ "$debug" = "true" ]; then
     echo "cwd     is $(pwd)"
     echo "I see $# arguments"
 fi
@@ -501,17 +512,17 @@ if [ $# -eq 0 ]; then
     test_all_categories
 else
     while [ $# -gt 0 ]; do
-        test_something $1
+        test_something "$1"
         shift
     done
 fi
 echo "!!! TEST RUN: STOP"
 
-if [ ${rc} -eq 0 ] ; then
+if [ "${rc}" -eq 0 ] ; then
     echo "!!! TEST RUN STATUS: SUCCESS - All tests completed successfully"
-    [ "$(expr "$npass" + "$nskip")" -ne $ntest ] &&
+    [ "$(expr "$npass" + "$nskip")" -ne "$ntest" ] &&
         framework_error "Bad counting: npass ${npass} = nskip ${nskip} != ntest ${ntest}"
-elif [ $nfail -eq $ntest ]; then
+elif [ "$nfail" -eq "$ntest" ]; then
     echo "!!! TEST RUN STATUS: DISASTER - All tests failed"
 else
     [ "$nfail" -ne 1 ] && plural="s" || plural=""
@@ -536,8 +547,8 @@ else
 fi
 
 summarize_tests
-echo "!!! JOB END: `date`"
-time_end=`date +%s`
-elapsed=`echo "${time_end}-${time_begin}" | bc`
+echo "!!! JOB END: $(date)"
+time_end=$(date +%s)
+elapsed=$(echo "${time_end}-${time_begin}" | bc)
 echo "!!! ELAPSED TIME: $elapsed s"
-exit ${rc}
+exit "${rc}"

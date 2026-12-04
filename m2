@@ -5,7 +5,7 @@
 #*********************************************************** -*- mode: Awk -*-
 #
 #  File:        m2
-#  Time-stamp:  <2026-12-02 23:04:16 cleyon>
+#  Time-stamp:  <2026-12-03 21:10:43 cleyon>
 #  Author:      Christopher Leyon <cleyon@gmail.com>
 #  Created:     <2020-10-22 09:32:23 cleyon>
 #
@@ -5343,6 +5343,14 @@ function execute__invoc_user_body(user_block, invoc_block,
     # Instantiate parameters in the namespace specified
     # Also, do in terms of parameters
     pns = blktab[invoc_block, 0, "ns"]
+
+    # Make invoc_block's "narg" available to user-commands.  "nelem" is
+    # already available through '@RPT_PARAM_NAME@' which returns the
+    # List's size.  Since explaining the nuances of "narg" in the manual
+    # is likely to be tedious, this feature remains undocumented.
+    nam_ll_write_ns(pns, "_NARG_", new_level, PTYPE_READONLY_INTEGER)
+    sym_ll_write_ns(pns, "_NARG_", NOKEY, new_level, blktab[invoc_block, 0, "narg"])
+
     for (i = 1; i <= nparam; i++) {
         dbg__print("sig", 8, "(execute__invoc_user_body) i=" i)
         pname = blktab[invoc_block, i, "pname"]

@@ -82,7 +82,7 @@ bat:
 	bat -S  --language awk --theme ansi m2
 
 clean:
-	rm -f  m2.cat1  test.log.*  tests/*/*/*.actual_*  tests/*/*/*.expected_*
+	rm -f  m2.cat1  m2.dot  test.log.*  tests/*/*/*.actual_*  tests/*/*/*.expected_*
 
 distclean: clean
 	rm -f *~ awkvars.out awkfuncs.out

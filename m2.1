@@ -1162,11 +1162,12 @@ is missing,
 is set to the empty string.
 See also
 .Ic @define .
-.It Ic @shell No "" Bro Ar DELIM Ns No :string :optional Ar PROG Ns No :rest Brc
+.It Ic @shell No "" Bro Ar PATTERN Ns No :string :optional Ar PROG Ns No :rest Brc
 Evaluate input until
 .Va PATTERN
-and send raw data to
+and send data to
 .Va PROG .
+Input lines are processed for macros and commands.
 Output stream is captured; shell exit status is stored in
 .Va __SYSVAL__ .
 If

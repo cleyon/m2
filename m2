@@ -5,7 +5,7 @@
 #*********************************************************** -*- mode: Awk -*-
 #
 #  File:        m2
-#  Time-stamp:  <2026-12-05 12:09:08 cleyon>
+#  Time-stamp:  <2026-12-05 18:02:19 cleyon>
 #  Author:      Christopher Leyon <cleyon@gmail.com>
 #  Created:     <2020-10-22 09:32:23 cleyon>
 #
@@ -44,7 +44,7 @@
 #*****************************************************************************
 
 BEGIN {
-    M2_VERSION = "6.3.5"
+    M2_VERSION = "6.3.6"
 
     # Specify a shell for m2 to use for running utility programs.
     # It is expected to be compatible with Bourne shell syntax:
@@ -1390,7 +1390,7 @@ function tag_format_text(tag, text, file, line,
     # Build prefix
     prefix = ""
     if (tag)
-        prefix = prefix tag  TOK_COLON
+        prefix = prefix tag TOK_PIPE
     if (file &&
         flag_1true_p(trace_mode, TRACE_SHOW_FILE_NAME))
         prefix = prefix file TOK_COLON
@@ -1481,7 +1481,7 @@ function abend(id, code,
         code = EX_SOFTWARE
     if (id == EMPTY)
         id = "ABEND"
-    print_stderr(sprintf("m2:%s %d", id, code))
+    print_stderr(sprintf("m2|%s %d", id, code))
 
     # Try to close any open files, but don't delete any blocks
     close_open_files(FALSE)
@@ -6361,6 +6361,17 @@ function stream_block_exists_p(stream)
     return (stream in div2blktab)
 }
 
+# Return a stream number that has not been used yet.
+# Sorry about O(n)
+function stream_next_unused(    i)
+{
+    i = 9
+    do {
+        if (! stream_block_exists_p(++i))
+            return i
+    } while (TRUE)
+}
+
 # Given a stream, return its associated block number (a BLK_AGG).
 # This always returns a block number.  BEWARE, this means it will
 # create a new block for an unrecognized stream number, so check
@@ -11151,7 +11162,7 @@ function xeq_cmd__shell(args,
                         delim, save_line, save_lineno, shell_text_in, input_file,
                         agg_block, output_file, sendto, getstat,
                         shell_cmdline, line, shell_data_blk, readstat, eval_block,
-                        pstat, old_dstblk, top_block)
+                        pstat, old_dstblk, top_block, stream)
 {
     # The sendto program defaults to a reasonable shell but you can
     # specify where you want to send your data.  Possibly useful choices
@@ -11177,12 +11188,18 @@ function xeq_cmd__shell(args,
     if (SEC_LEVEL() >= SEC_SECURE)
         security_violation(ME() ": Forbidden")
 
-    shell_text_in = blk_to_string(shell_data_blk)
-    dbg__print("parse", 5, sprintf("(xeq_cmd__shell) shell_text_in='%s'", shell_text_in))
-
     input_file  = mktemp(tmpdir() "m2ShInp.XXXXXX")
     output_file = mktemp(tmpdir() "m2ShOut.XXXXXX")
-    print dosubs(shell_text_in) > input_file
+
+    processed_text_blk = blk_new(BLK_AGG)
+    stream = stream_next_unused()
+    div2blktab[stream] = processed_text_blk
+    stk_push(__stream_stack, stream)    # @divpush
+    pstat = doaggblock(shell_data_blk)
+    if (!pstat)
+        dbg__print("parse", 3, ME() ": Error parsing agg block " shell_data_blk)
+    stk_pop(__stream_stack)             # @divpop
+    undivert_to_file(stream, input_file)
     close(input_file)
 
     # Don't tell me how fragile this is, we're whistling past the graveyard
@@ -14789,7 +14806,8 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
     TOK_NEWLINE           = "\n"
     TOK_NOT               = "!"
     TOK_NS_QUAL           = TOK_COLON TOK_COLON
-    TOK_OR                = "||"
+    TOK_PIPE              = "|"
+    TOK_OR                = TOK_PIPE TOK_PIPE
     TOK_QUOTE             = "\""
     TOK_RBRACE            = "}"
     TOK_RBRACKET          = "]"

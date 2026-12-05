@@ -1,2 +1,2 @@
-M2Trace:toff.m2:5: [Expand] @m2::foo@ => 'bar'
-M2Trace:toff.m2:7: [Expand] @m2::foo@ => 'bar'
+M2Trace|toff.m2:5: [Expand] @m2::foo@ => 'bar'
+M2Trace|toff.m2:7: [Expand] @m2::foo@ => 'bar'

@@ -5,7 +5,7 @@
 #*********************************************************** -*- mode: Awk -*-
 #
 #  File:        m2
-#  Time-stamp:  <2026-12-03 21:10:43 cleyon>
+#  Time-stamp:  <2026-12-05 12:09:08 cleyon>
 #  Author:      Christopher Leyon <cleyon@gmail.com>
 #  Created:     <2020-10-22 09:32:23 cleyon>
 #
@@ -608,6 +608,27 @@ function m2_sprintf(format, value)
         return sprintf(format, value)
 }
 
+# EXPERIMENTAL
+# Like  index(str,TOK_AT)  except won't match a quoted at:  \@
+# Returns NOT_FOUND if no unquoted @.
+function m2_index_at(str,
+                     i, skipped)
+{
+    # print_stderr("(m2_index_at) str=" str)
+    skipped = 0
+    do {
+        i = index(str, TOK_AT)
+        if (i == NOT_FOUND)
+            return NOT_FOUND
+        # Found @ at pos i.  Look at previous character, and if it's
+        # NOT a backslash, then we have found our target.
+        if (substr(str, i-1, 1) != TOK_BACKSLASH)
+            return skipped + i
+        # It *IS* a backslash, so keep looking
+        skipped += i
+        str = substr(str, i+1)
+    } while (TRUE)
+}
 
 function integerp(pat)
 {
@@ -750,14 +771,14 @@ function mth__round(x,   ival, aval, fraction)
 }
 
 
-# Return value:         LOWER <= ri2() <= UPPER
+# Return value:         LOWER <= randint2() <= UPPER
 # To generate a hex digit (0..15), say `randint2(0,15)'
 # To roll a standard die (1..6),   say `randint2(1,6)'
 function randint2(lower, upper)
 {
     return int( (upper-lower+1) * rand()  + lower)
 }
-#function randint1(n)  { return int(n*rand()) }         # 0 <= ri1() < N
+#function randint1(n)  { return int(n*rand()) }         # 0 <= randint1() < N
 
 
 # Return a string of N random hex digits [0-9A-F].
@@ -1494,30 +1515,66 @@ function security_violation(text, file, line)
 # the program get a fresh line of input.  Return OKAY, ERROR, or EOF.
 # parse() is the only caller of readline.  That used to be true, but
 # read_lines_until() now also calls readline.  (later)
-function readline(    retval, i, s, done, topsrc, trim_ws)
+function readline(    retval, i, s, done, topsrc, trim_ws, toptype,
+                      count, rp)
 {
     dbg__print("io", 6, "(readline) START")
-    retval = OKAY               # uncharacteristically optimistic
-    s = ""
+    s = EMPTY
     done = trim_ws = FALSE
     if (stk_empty_p(__source_stack))
         panic("(readline) Source stack is empty")
     topsrc = stk_top(__source_stack)
+    toptype = blk_type(topsrc)
+    #print_stderr("(readline) toptype=" ppf__1flag(toptype))
 
-    if (blk_type(topsrc) == BLK_STRING) {
+    if (toptype == BLK_STRING) {
+        #print_stderr("(readline) GOOD toptype=" ppf__1flag(toptype))
         dbg__print_block("io", 7, topsrc)
+        if (! ((topsrc, 0, "str") in blktab)) {
+            dbg__print("io", 6, "(readline) [STRING] RETURNING ERROR")
+            return ERROR
+        }
         s = blktab[topsrc, 0, "str"]
-        if (!emptyp(s)) {
-            dbg__print("io", 3, sprintf("(readline) [STRING] RETURNING %d, '%s'", retval, s))
-            $0 = s
-            blktab[topsrc, 0, "str"] = EMPTY    # "USED UP"
-            return retval
-        } else {
+        if (emptyp(s)) {
             dbg__print("io", 6, "(readline) [STRING] RETURNING EOF")
             return EOF
         }
+        dbg__print("io", 3, sprintf("(readline) [STRING] RETURNING OKAY, '%s'", s))
+        $0 = s
+        blktab[topsrc, 0, "str"] = EMPTY    # "USED UP"
+        return OKAY
     }
 
+    if (toptype == BLK_AGG) {
+        #print_stderr("(readline) GOOD toptype=" ppf__1flag(toptype))
+        dbg__print_block("io", 7, topsrc)
+        count = blktab[topsrc, 0, "count"]
+        rp    = blktab[topsrc, 0, "read_pointer"]
+        if (rp > count)         # Should not happen
+            panic("(readline) [AGG] rp > count")
+            # no need to return ERROR
+        if (rp == count) {
+            # There are seven slots and you've read 7.  Or zero and 0.
+            # No more data, but not an error
+            dbg__print("io", 6, "(readline) [AGG] RETURNING EOF")
+            return EOF
+        }
+
+        # rp < count, so increment rp & get ready to populate
+        rp = ++blktab[topsrc, 0, "read_pointer"]
+        if (blk_ll_slot_type(topsrc, rp) != OBJ_TEXT &&
+            blk_ll_slot_type(topsrc, rp) != OBJ_LITERAL)
+            panic(sprintf("(readline) [AGG] Block # %d slot %d is not OBJ_{TEXT,LITERAL}", topsrc, rp))
+        s = blk_ll_slot_value(topsrc, rp)
+        dbg__print("io", 3, sprintf("(readline) [AGG] RETURNING OKAY, '%s'", s))
+        $0 = s
+        return OKAY
+    }
+
+    if (toptype != BLK_FILE)
+        panic("(readline) Expected source to be type FILE, not " ppf__1flag(toptype))
+
+    retval = OKAY               # uncharacteristically optimistic
     do {
         if (!emptyp(__buffer)) {
             dbg__print("io", 6, "(readline) __buffer not empty so using its contents")
@@ -2524,6 +2581,9 @@ function blk_new(block_type,
         blktab[new_blknum, 0, "count"] = 0
         blktab[new_blknum, 0, "offset"] = 0
         blktab[new_blknum, 0, "line"]  = LINE()
+        blktab[new_blknum, 0, "read_pointer"] = 0
+        blktab[new_blknum, 0, "terminator"] = ""
+        blktab[new_blknum, 0, "oob_terminator"] = "EOF"
     } else if (block_type == BLK_CASE) {
         blktab[new_blknum, 0, "terminator"] = "^@__m2__::(endcase|esac)$"
         blktab[new_blknum, 0, "line"]  = LINE()
@@ -2558,7 +2618,7 @@ function blk_new(block_type,
         blktab[new_blknum, 0, "nsig"] = 0
     } else if (block_type == BLK_STRING) {
         blktab[new_blknum, 0, "terminator"] = ""
-        blktab[new_blknum, 0, "oob_terminator"] = "EOS"
+        blktab[new_blknum, 0, "oob_terminator"] = "EOF"
     } else if (block_type == BLK_TERMINAL) {
         blktab[new_blknum, 0, "dstblk"] = TERMINAL
         blktab[new_blknum, 0, "terminator"] = ""
@@ -2598,6 +2658,7 @@ function blk_walk_delete(blknum, seen_blk,
     else if (block_type == BLK_FILE)      blk_walk_FILE(     OP_DELETE, blknum, seen_blk, 0)
     else if (block_type == BLK_FOR)       blk_walk_FOR(      OP_DELETE, blknum, seen_blk, 0)
     else if (block_type == BLK_IF)        blk_walk_IF(       OP_DELETE, blknum, seen_blk, 0)
+    else if (block_type == BLK_INVOC)     blk_walk_INVOC(    OP_DELETE, blknum, seen_blk, 0)
     else if (block_type == BLK_LONGDEF)   blk_walk_LONGDEF(  OP_DELETE, blknum, seen_blk, 0)
     else if (block_type == BLK_SIGNATURE) blk_walk_SIGNATURE(OP_DELETE, blknum, seen_blk, 0)
     else if (block_type == BLK_STRING)    blk_walk_STRING(   OP_DELETE, blknum, seen_blk, 0)
@@ -3699,6 +3760,8 @@ function parse__file(default_ns,
     stk_replace_top(__ns_stack, default_ns)
     dbg__print("parse", 5, "(parse__file) CALLING parse()")
     pstat = parse()
+    if (!pstat)
+        dbg__print("parse", 3, "(parse__file) Error parsing file '" filename "'")
     dbg__print("parse", 5, "(parse__file) RETURNED FROM parse() => " ppf__bool(pstat))
     stk_replace_top(__ns_stack, blktab[file_block, 0, "old.ns"])
 
@@ -3775,7 +3838,7 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
             dbg__print("parse", 5, sprintf("(parse) [%s] readline() detected EOF on %s '%s'",
                                            parser_label, ppf__1flag(blktab[src_block, 0, "type"]),
                                            blktab[src_block, 0, "filename"]))
-            if ((src_block, 0, "oob_terminator") in blktab &&
+            if (      (src_block, 0, "oob_terminator") in blktab &&
                 blktab[src_block, 0, "oob_terminator"] == "EOF")
                 retval = TRUE
             trace(TRACE_READLINE, EMPTY, "[Readline] EOF")
@@ -4157,7 +4220,7 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
 
                     } else if (cmd == "sm2ctl") { # Undocumented: @sm2ctl is an immediate version of @m2ctl
                         #print_stderr("(parse) [@sm2ctl] I see '" $0 "'")
-                        if ($1 == "dump_parse_stack") {
+                        if ($0 ~ /dump_parse_stack/) {
                             dump_parse_stack()
 
                         } else
@@ -6302,13 +6365,17 @@ function stream_block_exists_p(stream)
 # This always returns a block number.  BEWARE, this means it will
 # create a new block for an unrecognized stream number, so check
 # with the exists predicate if you're just looking.
-function stream_block(stream)
+function stream_block(stream,
+                      agg_block)
 {
     if (!integerp(stream) || stream <= TERMINAL)
         error("(stream_block) Bad stream: " stream)
-    if (! stream_block_exists_p(stream))
+    if (! stream_block_exists_p(stream)) {
         # Create/initialize empty agg block
-        div2blktab[stream] = blk_new(BLK_AGG)
+        div2blktab[stream] = agg_block = blk_new(BLK_AGG)
+        dbg__print("divert", 8, sprintf("(stream_block) Creating AGG block %d in response to stream %d",
+                                        agg_block, stream))
+    }
     return div2blktab[stream]
 }
 
@@ -7702,7 +7769,7 @@ function parse__case(                case_block, preamble_block, pstat)
     blktab[case_block, 0, "dstblk"]         = preamble_block
     blktab[case_block, 0, "blkvalid"]       = FALSE
     dbg__print_block("case", 7, case_block, "(parse__case) case_block")
-    stk_push(__parse_stack, case_block) # Push it on to the parse_stack
+    stk_push(__parse_stack, case_block)
 
     dbg__print("case", 5, "(parse__case) CALLING parse()")
     pstat = parse() # parse() should return after it encounters @endcase
@@ -8801,7 +8868,7 @@ function dostring(str,
     dbg__print("parse", 5, "(dostring) CALLING parse__string()")
     retval = parse__string()
     dbg__print("parse", 5, "(dostring) RETURNED FROM parse__string()")
-    p = stk_pop(__parse_stack) # Pop the terminal parser; parse_string() pops the source stack
+    p = stk_pop(__parse_stack) # Pop the terminal parser; parse__string() pops the source stack
     dbg__print("parse", 7, "(dostring) popped parse_stack => " p)
     dbg__print("parse", 5, "(dostring) END => " ppf__bool(retval))
     return retval
@@ -11083,7 +11150,8 @@ function xeq_cmd__sequence(args,
 function xeq_cmd__shell(args,
                         delim, save_line, save_lineno, shell_text_in, input_file,
                         agg_block, output_file, sendto, getstat,
-                        shell_cmdline, line, shell_data_blk, readstat)
+                        shell_cmdline, line, shell_data_blk, readstat, eval_block,
+                        pstat, old_dstblk, top_block)
 {
     # The sendto program defaults to a reasonable shell but you can
     # specify where you want to send your data.  Possibly useful choices
@@ -11142,6 +11210,48 @@ function xeq_cmd__shell(args,
     }
     ship_out(OBJ_BLKNUM, agg_block)
     blk_master_delete(agg_block)
+}
+
+function doaggblock(agg_block,
+                    retval, p)
+{
+    dbg__print("parse", 5, "(doaggblock) START agg_block='" agg_block "'")
+    blktab[agg_block, 0, "filename"] = sprintf("AGG<%d>", agg_block)
+    blktab[agg_block, 0, "atmode"] = MODE_AT_PROCESS
+    dbg__print("parse", 7, sprintf("(doaggblock) Pushing string block %d onto source_stack", agg_block))
+    stk_push(__source_stack, agg_block)
+
+    stk_push(__parse_stack, __terminal)
+    dbg__print("parse", 5, "(doaggblock) CALLING parse__block()")
+    retval = parse__block()
+    dbg__print("parse", 5, "(doaggblock) RETURNED FROM parse__block()")
+    p = stk_pop(__parse_stack) # Pop the terminal parser; parse__block() pops the source stack - TODO CHeck if if this truea
+    dbg__print("parse", 7, "(doaggblock) popped parse_stack => " p)
+
+    dbg__print("parse", 5, "(doaggblock) END => " ppf__bool(retval))
+    return retval
+}
+
+function parse__block(    agg_block, pstat)
+{
+    if (stk_empty_p(__source_stack))
+        panic("(parse__block) Source stack is empty")
+    agg_block = stk_top(__source_stack)
+    dbg__print("parse", 2, sprintf("(parse__block) BLK=%d, dstblk=%d, mode=%s",
+                                   agg_block, DSTBLK(), ppf__1flag(blktab[agg_block, 0, "atmode"])))
+    dbg__print_block("ship_out", 7, agg_block, "(parse__block) agg_block")
+
+    # Read the file and process each line
+    dbg__print("parse", 5, "(parse__block) CALLING parse()")
+    pstat = parse()
+    dbg__print("parse", 5, "(parse__block) RETURNED FROM parse() => " ppf__bool(pstat))
+
+    if (stk_pop(__source_stack) != agg_block)
+        panic("(parse__block) String block mismatch")
+
+    dbg__print("parse", 2, sprintf("(parse__block) END BLK=%d => %s",
+                                 agg_block, ppf__bool(pstat)))
+    return pstat
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
 
@@ -12361,7 +12471,7 @@ function mth__tan(e,    c)
 function dosubs(s,
                 expand, i, j, L, M, nparam, p, pval, param, R, fn,
                 x, inc_dec, pre_post, subcmd, lfn, incr, wrkm,
-                fninfo, level, macro)
+                fninfo, level, macro, retval)
 {
     trace(TRACE_COMMAND, "dosubs", sprintf("[Execute] dosubs('%s')", s))
     dbg__print("dosubs", 5, sprintf("(dosubs) START s='%s'", s))
@@ -12379,7 +12489,7 @@ function dosubs(s,
         if (index(R, TOK_AT_BRACE) > 0)
             R = expand_braces(R)
 
-        if ((i = index(R, TOK_AT)) == NOT_FOUND)
+        if ((i = m2_index_at(R)) == NOT_FOUND)
             break
 
         # While R contains an "@" sign
@@ -12389,7 +12499,7 @@ function dosubs(s,
 
         # Look for a second "@" beyond the first one.  If not found,
         # this can't be a valid m2 substitution.  Ignore it, we're done.
-        if ((i = index(R, TOK_AT)) == NOT_FOUND) {
+        if ((i = m2_index_at(R)) == NOT_FOUND) {
             L = L TOK_AT
             break
         }
@@ -12429,11 +12539,13 @@ function dosubs(s,
             L = L TOK_AT M
             R =   TOK_AT R
         }
-        i = index(R, TOK_AT)
+        i = m2_index_at(R)
     }
 
-    dbg__print("dosubs", 3, sprintf("(dosubs) END; Out of loop => '%s'", L R))
-    return L R
+    retval = L R
+    gsub(/\\@/, "@", retval)
+    dbg__print("dosubs", 3, sprintf("(dosubs) END; Out of loop => '%s'", retval))
+    return retval
 }
 
 
@@ -12941,6 +13053,7 @@ function qualify(s,
     }
 
     r = index(s, TOK_AT) > 0 ? qualify_normal(s) : s
+    #r = m2_index_at(s) > 0 ? qualify_normal(s) : s
     trace(TRACE_QUALIFICATION, EMPTY,
           sprintf("[Qualify] '%s' => '%s'", orig, r))
     dbg__print("qual", 1, sprintf("(qualify) END; RETURNING '%s'", r))

@@ -733,6 +733,9 @@ statement, execute following commands if any
 or
 .Ic @otherwise
 block executes.
+.It Ic @eod No "" Bro :void Brc
+Alias for
+.Ic @enddata .
 .It Ic @error No "" Bro :optional Ar TEXT Ns No :rest Brc
 Send
 .Va TEXT
@@ -743,6 +746,9 @@ For complete control over error messages, variant
 prints only
 .Va TEXT ,
 omitting file and line number information.
+.It Ic @esac No "" Bro :void Brc
+Alias for
+.Ic @endcase .
 .It Ic @esyscmd No "" Bro Ar CMDLINE Ns No :rest Brc
 Execute
 .Va CMDLINE
@@ -776,6 +782,9 @@ are processed regardless of
 value.
 See also
 .Va __EXIT__ .
+.It Ic @fi No "" Bro :void Brc
+Alias for
+.Ic @endif .
 .It Ic @filedata No "" Bro Ar LIST Ns No :name! Ar FILE Ns No :filename Brc
 Read each line from
 .Va FILE
@@ -966,7 +975,7 @@ If no values are supplied,
 silently does nothing.
 .Dq irp
 stands for
-.Dq Indefinite RePeat .
+.Dq indefinite repeat .
 Command format:
 .Bd -unfilled -offset indent -compact
 .Ic @irp Ar VAR [VAL ...]
@@ -981,15 +990,18 @@ taking on each successive character in string
 If no characters are supplied,
 .Ic @irpc
 silently does nothing.
-.Dq irpc
-stands for
-.Dq Indefinite RePeat Character .
 Command format:
 .Bd -unfilled -offset indent -compact
 .Ic @irpc Ar VAR [CHARS]
 .No "   ..."
 .Ic @next Ar VAR
 .Ed
+.It Ic @lappend No "" Bro Ar LIST Ns No :name! :repeat Ar ITEM Ns :string Brc
+Alias for
+.Ic @push .
+.It Ic @linsert No "" Bro Ar LIST Ns No :name! :repeat Ar ITEM Ns :string Brc
+Alias for
+.Ic @unshift .
 .It Ic @list No "" Bro :repeat Ar LIST Ns No :name! Brc
 Declare
 .Va LIST
@@ -1299,6 +1311,9 @@ Command format:
 .No "   ..."
 .Ic @endwhile
 .Ed
+.It Ic @wend No "" Bro :void Brc
+Alias for
+.Ic @endwhile .
 .It Ic @while No "" Bro Ar EXPR Ns No :rest Brc
 Repeatedly evaluate input lines while boolean expression
 .Va EXPR
@@ -1413,7 +1428,7 @@ Variant
 commas, and as an added bonus, any leading
 .Ql $
 as well.
-.It Ic @date@ No "" Bro :void Brc
+.It Ic @date No "" Bro :void Brc Ic @
 Current date
 .Po
 format as
@@ -1449,7 +1464,7 @@ Return 1 if
 value is the empty string, 0 if non-empty.
 See also
 .Ic @set .
-.It Ic @epoch@ No "" Bro :void Brc
+.It Ic @epoch No "" Bro :void Brc Ic @
 Unix epoch time, the number of non-leap seconds which
 have passed since 00:00:00\ UTC on Thursday, 1\ January\ 1970.
 See section
@@ -1723,7 +1738,7 @@ this function does
 actually create the file; it merely returns a likely path.
 It makes no guarantees that such a path can
 actually be created, so the caller must still take care.
-.It Ic @ns@ No "" Bro :void Brc
+.It Ic @ns No "" Bro :void Brc Ic @
 Return the current namespace.
 See also
 .Ic @namespace .
@@ -1775,15 +1790,21 @@ Output
 (default 1) space characters, ASCII 0x20.
 Also called
 .Ic @spaces@ .
+.It Ic @sprintf No "" Bro Ar FMT Ns No :string :optional :repeat Ar ARG Ns :string Brc Ic @
+Alias for
+.Ic @format@ .
 .It Ic @strftime No "" Bro Ar FORMAT Ns No :rest Brc Ic @
 Current date/time in user-specified format.
+.It Ic @substr No "" Bro Ar SYM Ns No :name! Ar BEGIN Ns No :integer :optional Ar LENGTH Ns No :integer Brc Ic @
+Alias for
+.Ic @mid@ .
 .It Ic @tab No "" Bro Ar COUNT Ns :integer=1 Brc Ic @
 Output
 .Va N
 (default 1) tab characters, ASCII 0x09.
 Also called
 .Ic @tabs@ .
-.It Ic @time@ No "" Bro :void Brc
+.It Ic @time No "" Bro :void Brc Ic @
 Current time
 .Po
 format as
@@ -1791,7 +1812,7 @@ format as
 .Pc .
 See section
 .Sx Times and Dates .
-.It Ic @tmpdir@ No "" Bro :void Brc
+.It Ic @tmpdir No "" Bro :void Brc Ic @
 Directory used when utilizing temporary files.
 Its value is taken from:
 .Bl -enum -compact
@@ -1809,7 +1830,7 @@ Default directory
 .El
 .It Ic @trim No "" Bro Ar SYM Ns :name! Brc Ic @
 Remove both leading and trailing whitespace.
-.It Ic @tz@ No "" Bro :void Brc
+.It Ic @tz No "" Bro :void Brc Ic @
 Time zone name
 .Po
 format as
@@ -1819,11 +1840,11 @@ See section
 .Sx Times and Dates .
 .It Ic @uc No "" Bro Ar SYM Ns :name! Brc Ic @
 Upper case.
-.It Ic @utc@ No "" Bro :void Brc
+.It Ic @utc No "" Bro :void Brc Ic @
 Current timestamp in UTC time zone, displayed in ISO\ 8601 format
 (format as
 .Va __FMT__[utc] ) .
-.It Ic @uuid@ No "" Bro :void Brc
+.It Ic @uuid No "" Bro :void Brc Ic @
 UUID (Universally Unique Identifier) version 4, such as
 .Qq c3525388\&-e400\&\-43a7\&-bc95\&\-9df5fa3c4a52 .
 .It Ic @xbasename No "" Bro Ar SYM Ns :name! Brc Ic @
@@ -1836,18 +1857,22 @@ Directory name of
 determined by external program.
 .El
 .Pp
-The above signatures are shown in canonical form, and do not reflect
-actual brace placement when calling.
-(Indeed,
-.Cm :void
-signatures are shown outside the
-.Ql @
-signs.)
-To be clear, a function with the following signature:
+The above signatures are shown in a
+.Dq documentation
+format,
+and do not reflect actual brace placement when calling.
+To be clear, a function with the signature:
 .Dq Ic @myfunc No "" Bro Ar LABEL Ns :text Ar VAL Ns :integer Brc Ic @
-would be called as:
+could be called as:
 .Pp
-.D1 "@myfunc{XLERB}{42}@"
+.Dl "@myfunc{XLERB}{42}@"
+.Pp
+and a function with the signature:
+.Dq Ic @ohmmm No "" Bro :void Brc Ic @
+.Em must
+be called as:
+.Pp
+.Dl "@ohmmm@"
 .Ss Hooks
 If available,
 .Nm

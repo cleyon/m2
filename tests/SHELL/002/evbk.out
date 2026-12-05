@@ -1,0 +1,8 @@
+Start evbk with foo=42
+i=1, foo=42
+i=2, foo=43
+i=3, foo=44
+i=4, foo=45
+i=5, foo=46
+Exit code from @shell was 100, hopefully 100.
+End evbk with foo=47

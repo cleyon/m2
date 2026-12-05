@@ -424,7 +424,7 @@ run_test()
             echo "    - Expected Errors ($linz)"
             cat_or_nodata "${TESTNAME}.expected_err"
             linz=$(lines "${TESTNAME}.actual_err")
-            echo "    - Actual Errors (%linz)"
+            echo "    - Actual Errors ($linz)"
             cat_or_nodata "${TESTNAME}.actual_err"
         fi
         saw_errors=1

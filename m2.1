@@ -385,6 +385,11 @@ The && and || operators will
 .Dq short-circuit
 and not evaluate their right-hand side terms if the result is
 determined by the left-hand side.
+The current value of
+.Va __FMT__[1]
+is considered True, and the value of
+.Va __FMT__[0]
+is considered False.
 Parentheses may be used to enforce evaluation order.
 .Pp
 The following boolean predicate functions return either True or False.
@@ -2264,9 +2269,14 @@ depending on the value of
 .Va t .
 .Pp
 .Ic @expr@
-will automatically use symbols' and sequences' values in expressions.
+will automatically use a symbol or sequence value in expressions.
+Additionally, the value of
+.Va __FMT__[1]
+is considered equal to 1, and the value of
+.Va __FMT__[0]
+is considered equal to 0.
 Inside
-.Ql "@expr ...@" ,
+.Ql "@expr\ ...@" ,
 there is no need to surround symbol names
 with
 .Ql @

@@ -5,7 +5,7 @@
 #*********************************************************** -*- mode: Awk -*-
 #
 #  File:        m2
-#  Time-stamp:  <2026-12-05 18:02:19 cleyon>
+#  Time-stamp:  <2026-12-06 16:09:02 cleyon>
 #  Author:      Christopher Leyon <cleyon@gmail.com>
 #  Created:     <2020-10-22 09:32:23 cleyon>
 #
@@ -12266,22 +12266,30 @@ function _c3_factor3(evalp,
         e2 = _c3_advance()
         if (! evalp)
             return
-        level = info__create_from_text(e2, info)
         # print_stderr("e2 => " e2)
         if      (e2 == "e")   return EULER
         else if (e2 == "phi") return PHI
         else if (e2 == "pi")  return PI
         else if (e2 == "tau") return TAU
-        else if (info__get(info, "type") == TYPE_SYMBOL &&
-                 info__get(info, "defined")) {
-            e = info__get(info, "value")
+        else if (e2 == sys__read("__FMT__", TRUE) ||
+                 e2 == sys__read("__FMT__", FALSE)) {
+            e = e2 == sys__read("__FMT__", TRUE)
             dbg__print("expr", 7, sprintf("(_c3_factor3) Symbol '%s' => %s", e2, e))
             return e
-        } else if (info__get(info, "type") == TYPE_SEQUENCE &&
-                   info__get(info, "defined") == TRUE) {
-            e = seq_ll_read_ns(info__get(info, "ns"), e2)
-            dbg__print("expr", 7, sprintf("(_c3_factor3) Sequence '%s' => %s", e2, e))
-            return e
+        } else {
+            info__create_from_text(e2, info)
+            if (info__get(info, "type") == TYPE_SYMBOL &&
+                info__get(info, "defined") == TRUE) {
+                e = info__get(info, "value")
+                dbg__print("expr", 7, sprintf("(_c3_factor3) Symbol '%s' => %s", e2, e))
+                return e
+            } else if (info__get(info, "type") == TYPE_SEQUENCE &&
+                       info__get(info, "defined") == TRUE) {
+                e = seq_ll_read_ns(info__get(info, "ns"), e2)
+                dbg__print("expr", 7, sprintf("(_c3_factor3) Sequence '%s' => %s", e2, e))
+                return e
+            } else
+                panic("(_c3_factor3) Couldn't handle '" e2 "'")
         }
     }
 

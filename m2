@@ -1532,16 +1532,19 @@ function readline(    retval, i, s, done, topsrc, trim_ws, toptype,
         dbg__print_block("io", 7, topsrc)
         if (! ((topsrc, 0, "str") in blktab)) {
             dbg__print("io", 6, "(readline) [STRING] RETURNING ERROR")
+            trace(TRACE_READLINE, EMPTY, "[Readline STRING] ERROR")
             return ERROR
         }
         s = blktab[topsrc, 0, "str"]
         if (emptyp(s)) {
             dbg__print("io", 6, "(readline) [STRING] RETURNING EOF")
+            trace(TRACE_READLINE, EMPTY, "[Readline STRING] EOF")
             return EOF
         }
         dbg__print("io", 3, sprintf("(readline) [STRING] RETURNING OKAY, '%s'", s))
         $0 = s
         blktab[topsrc, 0, "str"] = EMPTY    # "USED UP"
+        trace(TRACE_READLINE, EMPTY, "[Readline STRING] OK Line " LINE() "='" $0 "'")
         return OKAY
     }
 
@@ -1550,13 +1553,15 @@ function readline(    retval, i, s, done, topsrc, trim_ws, toptype,
         dbg__print_block("io", 7, topsrc)
         count = blktab[topsrc, 0, "count"]
         rp    = blktab[topsrc, 0, "read_pointer"]
-        if (rp > count)         # Should not happen
+        if (rp > count) {       # Should not happen
+            trace(TRACE_READLINE, EMPTY, "[Readline AGG] ERROR")
             panic("(readline) [AGG] rp > count")
-            # no need to return ERROR
+        }
         if (rp == count) {
             # There are seven slots and you've read 7.  Or zero and 0.
             # No more data, but not an error
             dbg__print("io", 6, "(readline) [AGG] RETURNING EOF")
+            trace(TRACE_READLINE, EMPTY, "[Readline AGG] EOF")
             return EOF
         }
 
@@ -1567,6 +1572,7 @@ function readline(    retval, i, s, done, topsrc, trim_ws, toptype,
             panic(sprintf("(readline) [AGG] Block # %d slot %d is not OBJ_{TEXT,LITERAL}", topsrc, rp))
         s = blk_ll_slot_value(topsrc, rp)
         dbg__print("io", 3, sprintf("(readline) [AGG] RETURNING OKAY, '%s'", s))
+        trace(TRACE_READLINE, EMPTY, "[Readline AGG] OK Line " LINE() "='" $0 "'")
         $0 = s
         return OKAY
     }
@@ -1624,6 +1630,10 @@ function readline(    retval, i, s, done, topsrc, trim_ws, toptype,
     } while (!done)
 
     dbg__print("io", 3, sprintf("(readline) RETURNING %d, '%s'", retval, s))
+    if (retval == EOF || retval == ERROR)
+        trace(TRACE_READLINE, EMPTY, "[Readline FILE] " (retval == EOF ? "EOF" : "ERROR"))
+    else
+        trace(TRACE_READLINE, EMPTY, "[Readline FILE] OK Line " LINE() "='" $0 "'")
     $0 = s
     return retval
 }
@@ -3828,7 +3838,6 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
         if (rstat == ERROR) {
             # Whatever just happened, the parse didn't finish properly
             dbg__print("parse", 5, "(parse) [" parser_label "] readline()=>ERROR")
-            trace(TRACE_READLINE, EMPTY, "[Readline] ERROR")
             break          # out of entire parsing loop, to then return
         }
         if (rstat == EOF) {
@@ -3841,11 +3850,9 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
             if (      (src_block, 0, "oob_terminator") in blktab &&
                 blktab[src_block, 0, "oob_terminator"] == "EOF")
                 retval = TRUE
-            trace(TRACE_READLINE, EMPTY, "[Readline] EOF")
             break          # out of entire parsing loop, to then return
         }
         dbg__print("parse", 5, "(parse) [" parser_label "] readline() okay; $0='" $0 "'")
-        trace(TRACE_READLINE, EMPTY, "[Readline] OK Line " LINE() "='" $0 "'")
         orig = $0
 
         # Maybe short-circuit and ship line out now

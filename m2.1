@@ -877,9 +877,9 @@ defines a special symbol
 during
 .Ic @foreach
 execution which contains this value.
-.It Ic @glob No "" Bro Ar LIST Ns No :name! Ar PATTERN Ns No :rest Brc
-Return a list of filenames matching shell glob
-.Va PATTERN .
+.It Ic @glob No "" Bro Ar LIST Ns No :name! Ar GLOB Ns No :rest Brc
+Return a list of filenames matching shell pattern
+.Va GLOB .
 If no matching files are found, return an empty list.
 .It Ic @if No "" Bro Ar EXPR Ns No :rest Brc
 Include subsequent lines of text if boolean expression is True.

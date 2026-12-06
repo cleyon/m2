@@ -9510,18 +9510,18 @@ function ppf__BLK_FOR(blknum)
 #
 #       @  G L O B
 #
-#       { LIST:name! PATTERN:rest }
+#       { LIST:name! GLOB:rest }
 #
 #       - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 #
 #*****************************************************************************
-# @glob         LIST PATTERN
+# @glob         LIST GLOB
 function xeq_cmd__glob(args,
                        shell_cmdline, output_file, getstat, line, info,
                        lis, level, ins, agg_block)
 {
-    dbg__print("cmd", 3, sprintf("(xeq_cmd__glob) START; LIST=%s, PATTERN='%s'",
-                                 args["LIST"], args["PATTERN"]))
+    dbg__print("cmd", 3, sprintf("(xeq_cmd__glob) START; LIST=%s, GLOB='%s'",
+                                 args["LIST"], args["GLOB"]))
     if (SEC_LEVEL() >= SEC_PARANOID)
         security_violation(ME() ": Forbidden")
     lis = args["LIST"]
@@ -9537,7 +9537,7 @@ function xeq_cmd__glob(args,
     output_file = mktemp(tmpdir() "m2GlobO.XXXXXX")
     shell_cmdline = build_prog_cmdline(SHELL,
                        sprintf("-c 'for f in %s; do echo \"$f\"; done' >%s 2>%s",
-                               args["PATTERN"], output_file, DEV_NULL),
+                               args["GLOB"], output_file, DEV_NULL),
                        MODE_IO_CAPTURE)
     flush_stdout(SYNC_FORCE)
     system(shell_cmdline)
@@ -9548,7 +9548,7 @@ function xeq_cmd__glob(args,
             warn(ME() ": Error reading file '" output_file "'")
         if (getstat != OKAY)
             break
-        if (line == args["PATTERN"])
+        if (line == args["GLOB"])
             break
         #print_stderr("Glob => " line)
         blk_append(agg_block, OBJ_LITERAL, line)

@@ -5,7 +5,7 @@
 #*********************************************************** -*- mode: Awk -*-
 #
 #  File:        m2
-#  Time-stamp:  <2026-12-07 09:43:06 cleyon>
+#  Time-stamp:  <2026-12-07 09:58:00 cleyon>
 #  Author:      Christopher Leyon <cleyon@gmail.com>
 #  Created:     <2020-10-22 09:32:23 cleyon>
 #
@@ -8380,7 +8380,6 @@ function xeq_cmd__dump(args,
     dumpfile = EMPTY
 
     what = (args[0, "narg"] == 0) ? "symbols" : tolower(args["WHAT"])
-
     if (args[0, "narg"] == 2 && SEC_LEVEL() >= SEC_SECURE)
         security_violation(ME() ": Dumpfile not allowed")
     dumpfile = args["FILE"]
@@ -8392,26 +8391,22 @@ function xeq_cmd__dump(args,
 
     } else if (what ~ /(cmd|command)s?/) {
         what_type = TYPE_USER
-        #buf = dump__names(all_flag ? PTYPE_ANY : NS(), what_type, all_flag)
-        buf = dump__commands(all_flag ? PTYPE_ANY : NS(),
-                             what_type, all_flag)
+        #buf = dump__names(NS(), what_type, all_flag)
+        buf = dump__commands(NS(), what_type, all_flag)
 
     } else if (what ~ /name?s?/) {
         what_type = PTYPE_ANY
-        buf = dump__names(all_flag ? PTYPE_ANY : NS(), # all namespaces or current
-                                 what_type,                        # all types, no filter
-                                 all_flag)                         # include System symbols or not
+        buf = dump__names(NS(), what_type, # all types, no filter
+                                all_flag)  # include System symbols or not
 
     } else if (what ~ /seq(uence)?s?/) {
         what_type = TYPE_SEQUENCE
-        buf = dump__sequences(all_flag ? PTYPE_ANY : NS(),
-                              what_type, all_flag)
+        buf = dump__sequences(NS(), what_type, all_flag)
 
     } else if (what ~ /sym(bol)?s?/) {
         #what_type = TYPE_SYMBOL
         what_type = PTYPE_SCALAR
-        buf = dump__symbols(all_flag ? PTYPE_ANY : NS(),
-                            what_type, all_flag)
+        buf = dump__symbols(NS(), what_type, all_flag)
 
     } else if (what ~ /[0-9]+/) {
         what_type = PTYPE_ANY    # There is no "block" type

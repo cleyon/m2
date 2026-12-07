@@ -1,2 +1,2 @@
-@include symlist.lib
+@namespace __m2__
 @dumpall names

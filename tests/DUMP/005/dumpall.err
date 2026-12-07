@@ -46,7 +46,7 @@ __m2__::chr	Function<System>
 __m2__::cleardivert	Command<System>
 __m2__::comma	Function<System>
 __m2__::continue	Command<System,Immediate>
-__m2__::data	Command<System>
+__m2__::data	Command<System,Immediate>
 __m2__::date	Function<System>
 __m2__::debug	Command<System>
 __m2__::decr	Command<System>
@@ -103,7 +103,7 @@ __m2__::ifdef	Function<System>
 __m2__::ifelse	Function<System>
 __m2__::ifndef	Function<System>
 __m2__::ifx	Function<System>
-__m2__::ignore	Command<System>
+__m2__::ignore	Command<System,Immediate>
 __m2__::import	Command<System>
 __m2__::include	Command<System>
 __m2__::incr	Command<System>
@@ -119,7 +119,7 @@ __m2__::left	Function<System>
 __m2__::len	Function<System>
 __m2__::linsert	Command<System>
 __m2__::list	Command<System,Immediate>
-__m2__::literal	Command<System>
+__m2__::literal	Command<System,Immediate>
 __m2__::ljust	Function<System>
 __m2__::local	Command<System,Immediate>
 __m2__::longdef	Command<System,Immediate>
@@ -132,7 +132,7 @@ __m2__::mktemp	Function<System>
 __m2__::namespace	Command<System>
 __m2__::newcmd	Command<System,Immediate>
 __m2__::next	Command<System,Immediate>
-__m2__::nextfile	Command<System>
+__m2__::nextfile	Command<System,Immediate>
 __m2__::ns	Function<System>
 __m2__::nsinclude	Command<System>
 __m2__::of	Command<System,Immediate>
@@ -161,7 +161,7 @@ __m2__::sexpr	Function<System>
 __m2__::sfiledata	Command<System>
 __m2__::sfiledef	Command<System>
 __m2__::sfiledefine	Command<System>
-__m2__::shell	Command<System>
+__m2__::shell	Command<System,Immediate>
 __m2__::shift	Command<System>
 __m2__::sig	Function<System>
 __m2__::simport	Command<System>

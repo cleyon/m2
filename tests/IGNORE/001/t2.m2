@@ -1,5 +1,5 @@
 Foo
-@ignore QUUX
+@ignore /QUUX/
 Fail!
 @exit
 The great QUUX

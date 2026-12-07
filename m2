@@ -5,7 +5,7 @@
 #*********************************************************** -*- mode: Awk -*-
 #
 #  File:        m2
-#  Time-stamp:  <2026-12-06 16:09:02 cleyon>
+#  Time-stamp:  <2026-12-07 09:43:06 cleyon>
 #  Author:      Christopher Leyon <cleyon@gmail.com>
 #  Created:     <2020-10-22 09:32:23 cleyon>
 #
@@ -44,7 +44,7 @@
 #*****************************************************************************
 
 BEGIN {
-    M2_VERSION = "6.3.6"
+    M2_VERSION = "6.4.0"
 
     # Specify a shell for m2 to use for running utility programs.
     # It is expected to be compatible with Bourne shell syntax:
@@ -1639,13 +1639,22 @@ function readline(    retval, i, s, done, topsrc, trim_ws, toptype,
 }
 
 
+function pattern_to_regexp(pat)
+{
+    return (length(pat) >= 2 && first(pat) == TOK_SLASH &&
+                                last(pat)  == TOK_SLASH) \
+        ? substr(pat, 2, length(pat) - 2) \
+        : "^" pat "$"
+}
+
 # Read multiple lines until regexp is seen on a line and return TRUE.  If is not found,
 # return FALSE.  The lines are always read literally.  Special case if
 # regexp is "": read until end of file and return whatever is found,
 # without error.
-function read_lines_until(regexp, dstblk,
+function read_lines_until(regexp, dstblk, caller,
                           readstat)
 {
+    #print_stderr("(read_lines_until) Called by " caller)
     dbg__print("parse", 3, sprintf("(read_lines_until) START; regexp='%s', dstblk=%d",
                                  regexp, dstblk))
     if (dstblk == TERMINAL)
@@ -3530,6 +3539,7 @@ function execute__invoc_command(invoc_block,
 
     # Now create actual args[] array
     split("", args)
+    args[0, "invoc_block"]  = invoc_block
     args[0, "ns"]    = blktab[invoc_block, 0, "ns"]
     args[0, "name"]  = blktab[invoc_block, 0, "name"]
     args[0, "narg"]  = blktab[invoc_block, 0, "narg"]
@@ -3587,7 +3597,6 @@ function execute__invoc_command(invoc_block,
     else if (name ~ /^s?filedata$/)         xeq_cmd__filedata(args)
     else if (name ~ /^s?filedef(ine)?$/)    xeq_cmd__filedefine(args)
     else if (name ==   "glob")              xeq_cmd__glob(args)
-    else if (name ==   "ignore")            xeq_cmd__ignore(args)
     else if (name ~ /^s?import$/)           xeq_cmd__import(args)
     else if (name ~ /^s?(ns)?include$/)     xeq_cmd__include(args)
     else if (name ==   "incr")              xeq_cmd__incr(args)
@@ -3599,7 +3608,6 @@ function execute__invoc_command(invoc_block,
     else if (name ==   "lremove")           xeq_cmd__lremove(args)
     else if (name ==   "m2ctl")             xeq_cmd__m2ctl(args)
     else if (name ==   "namespace")         xeq_cmd__namespace(args)
-    else if (name ==   "nextfile")          xeq_cmd__nextfile(args)
     else if (name ~ /^s?paste$/)            xeq_cmd__include(args)
     else if (name ==   "pop")               xeq_cmd__pop(args)
     else if (name ~  /^(push|lappend)$/)    xeq_cmd__push(args)
@@ -3808,7 +3816,8 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                    info, level, parser, parser_type, parser_label, i, scnt, found, s,
                    new_cmd_name, call_details, src_block, l2, _, ns, uname, nparts,
                    orig, info2, type2, code2, level2, new_type, name, qname, new_level,
-                   new_scan_name, sig_pass, invoc_block)
+                   new_scan_name, sig_pass, invoc_block, readstat, agg_block, pattern,
+                   save_line, save_lineno, sendto)
 {
     dbg__print("parse", 3, "(parse) START dstblk=" DSTBLK() ", mode=" ppf__1flag(ATMODE()))
 
@@ -3828,10 +3837,11 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
     # match($1, terminator) to see if terminator is seen.
     terminator = blktab[parser, 0, "terminator"]
     retval = FALSE
+    __parse_depth++
 
     while (TRUE) {
-        dbg__print("parse", 4, sprintf("(parse) [%s] TOP OF LOOP: ________ %s  LINE %d ________",
-                                     parser_label, FILE(), LINE()+1)) # LINE will be +1 after upcoming readline()
+        dbg__print("parse", 4, sprintf("(parse) [%s/%d] TOP OF LOOP: ________ %s  LINE %d ________",
+                                     parser_label, __parse_depth, FILE(), LINE()+1)) # LINE will be +1 after upcoming readline()
 
         rstat = readline()   # OKAY, EOF, ERROR
         dbg__print("parse", 4, "(parse) [" parser_label "] readline() returned " rstat)
@@ -3940,6 +3950,9 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                 dbg__print("sig", 4, "(parse) [CMD] Good signature")
                 dbg__print_block("sig", 4, invoc_block, "(parse) invoc_block from zig__2parse_invocation('" $0 "',@info)")
 
+                blktab[invoc_block, 0, "line"] = LINE()
+                blktab[invoc_block, 0, "src.line"] = $0
+
                 # See if it's immediate
                 if (flag_1true_p(code, FLAG_IMMEDIATE)) {
                     # This command is immediate, so we must run it right now.
@@ -3991,13 +4004,15 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                                           TOK_AT cmd, terminator, cmd))
                         dbg__print("parse", 5, sprintf("(parse) [%s] END; @%s matched terminator => TRUE",
                                                        parser_label, cmd))
+                        __parse_depth--
                         return TRUE
 
                     # After some checks and processing, these commands
-                    # ship out the invoc_block.
-                    } else if (cmd == "array"  || cmd == "break"  || cmd == "continue" ||
-                               cmd == "define" || cmd == "input"  || cmd == "list"     ||
-                               cmd == "local"  || cmd == "return" || cmd == "set") {
+                    # ship out their invoc_block.
+                    } else if (cmd == "array"  || cmd == "break"   || cmd == "continue" ||
+                               cmd == "data"   || cmd == "define"  || cmd == "input"    ||
+                               cmd == "list"   || cmd == "literal" || cmd == "local"    ||
+                               cmd == "return" || cmd == "set"     || cmd == "shell") {
 
                         if (cmd == "break" || cmd == "continue") {
                             # @break and @continue are hybrid commands, with
@@ -4020,6 +4035,34 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                             if (! found)
                                 error(sprintf("%s: Parse error: FOR or WHILE loop not found %s",
                                               TOK_AT cmd, parser_label))
+
+                        } else if (cmd == "data" || cmd == "literal" || cmd == "shell") {
+                            # These commands read lines up to a delimiter pattern
+                            save_line = $0
+                            save_lineno = LINE()
+                            # create a new Agg block
+                            agg_block = blk_new(BLK_AGG)
+                            if (cmd == "data")
+                                pattern = "@(enddata|eod)"
+                            else {
+                                $1 = ""; sub("^[ \t]*", "")
+                                if (cmd == "literal")
+                                    pattern = $0
+                                else {
+                                    pattern = $1
+                                    $1 = ""; sub("^[ \t]*", "")
+                                    sendto = $0
+                                }
+                            }
+                            # dbg__print("parse", 5, "(parse) CALLING read_lines_until()")
+                            readstat = read_lines_until(pattern_to_regexp(pattern), agg_block, TOK_AT cmd)
+                            # dbg__print("parse", 5, "(parse) RETURNED FROM read_lines_until() => " ppf__bool(readstat))
+                            if (readstat != TRUE)
+                                error(sprintf("@%s: Pattern '%s' not found%s",
+                                              cmd, pattern, VERBOSE() ? TOK_NEWLINE save_line : EMPTY),
+                                      "", save_lineno)
+                            blktab[invoc_block, 0, "agg_block"] = agg_block
+                            #print_stderr("(parse) @data agg_block=" agg_block)
 
                         } else if (cmd == "return") {
                             found = FALSE
@@ -4162,14 +4205,17 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                         dbg__print("parse", 3, "(parse) [" parser_label "] RETURNED FROM ship_out()")
 
                     # These commands just simply call their parsers.
-                    } else if (cmd == "elif"   || cmd == "else" ||
-                               cmd == "ensure" || cmd == "of"     ||
+                    } else if (cmd == "elif"     || cmd == "else"   ||
+                               cmd == "ensure"   || cmd == "ignore" ||
+                               cmd == "nextfile" || cmd == "of"     ||
                                cmd == "otherwise") {
                         dbg__print("parse", 5, sprintf("(parse) [%s] dstblk=%d, CALLING parse__%s()",
                                                        parser_label, DSTBLK(), cmd))
                         _ = (cmd == "elif")      ? parse__elif()      \
                           : (cmd == "else")      ? parse__else()      \
                           : (cmd == "ensure")    ? parse__ensure()    \
+                          : (cmd == "ignore")    ? parse__ignore()    \
+                          : (cmd == "nextfile")  ? parse__nextfile()  \
                           : (cmd == "of")        ? parse__of()        \
                           : (cmd == "otherwise") ? parse__otherwise() \
                           : panic("(parse) Can't happen!")
@@ -4220,6 +4266,7 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                                                            ns, new_cmd_name, LEVEL()))
                             nam_ll_write_ns(ns, new_cmd_name, LEVEL(), TYPE_USER)
                             cmd_ll_write_ns(ns, new_cmd_name, LEVEL(), new_block)
+                            __parse_depth--
                             return TRUE
                         }
                         error(sprintf("%s: Parse error: Missing terminator; expected '%s' but found '@endcmd'",
@@ -4301,6 +4348,7 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
     } # continue loop again, reading next line
 
     dbg__print("parse", 5, "(parse) END => " ppf__bool(retval))
+    __parse_depth--
     return retval
 }
 
@@ -8123,37 +8171,27 @@ function xeq_cmd__continue(args)
 #*****************************************************************************
 # @data         LIST
 function xeq_cmd__data(args,
-                       save_line, save_lineno, agg_block, readstat,
-                       lis, info, key, level, ins)
+                       lis, save_line, save_lineno, level, info, ins,
+                       invoc_block, agg_block)
 {
     dbg__print("parse", 5, sprintf("(xeq_cmd__data) START dstblk=%d, mode=%s, $0='%s'",
                                 DSTBLK(), ppf__1flag(ATMODE()), $0))
-
     lis = args["LIST"]
-    save_line = $0
-    save_lineno = LINE()
-
     level = info__create_from_text(lis, info)
     if ((ins = info__get(info, "ns")) == EMPTY)
         ins = info["ns"] = NS()
     info__gate(OP_UPDATE, TYPE_LIST, info, ins, LEVEL(), ME(), TRUE)
     lis__clear(ins, lis, level)
 
-    # create a new Agg block
-    agg_block = blk_new(BLK_AGG)
+    # Grab the Agg block created at parse time
+    invoc_block = args[0, "invoc_block"]
+    if (! ((invoc_block, 0, "agg_block") in blktab))
+        panic(sprintf("(xeq_cmd__data) Invoc block %d has no 'agg_block' that @data requires",
+                      invoc_block))
+    agg_block = blktab[invoc_block, 0, "agg_block"]
     dbg__print("parse", 5, sprintf("(xeq_cmd__data) symtab[%s, '%s','%s',%d,'agg_block'] = %d",
                                  ins, lis, NOKEY, level, agg_block))
     symtab[ins, lis, NOKEY, level, "agg_block"] = agg_block
-    blktab[agg_block, 0, "dstblk"] = agg_block
-
-    dbg__print("parse", 5, "(xeq_cmd__data) CALLING read_lines_until()")
-    readstat = read_lines_until("^@(enddata|eod)$", agg_block)
-    dbg__print("parse", 5, "(xeq_cmd__data) RETURNED FROM read_lines_until() => " ppf__bool(readstat))
-    if (readstat != TRUE)
-        error(sprintf("%s: Command '@enddata' not found%s",
-                      ME(), VERBOSE() ? TOK_NEWLINE save_line : EMPTY),
-              "", save_lineno)
-
     dbg__print("parse", 5, "(xeq_cmd__data) END")
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
@@ -9547,6 +9585,7 @@ function xeq_cmd__glob(args,
                                args["GLOB"], output_file, DEV_NULL),
                        MODE_IO_CAPTURE)
     flush_stdout(SYNC_FORCE)
+    #print_stderr("shell_cmdline=" shell_cmdline)
     system(shell_cmdline)
 
     while (TRUE) {
@@ -9926,25 +9965,29 @@ function ppf__BLK_IF(blknum)
 #
 #       - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 #
+#       @ignore : immediate : I think you have to honor
+#       it immediately upon being seen, regardless
+#       of context.  You can't wait around if you need to
+#       see if certain criteria will be met or not.
+
 #*****************************************************************************
 # @ignore    PATTERN
-function xeq_cmd__ignore(args,
-                         pat, readstat, save_line, save_lineno)
+function parse__ignore(    pat, readstat, save_line, save_lineno)
 {
-    dbg__print("parse", 5, sprintf("(xeq_cmd__ignore) START dstblk=%d, mode=%s, $0='%s'",
-                                   DSTBLK(), ppf__1flag(ATMODE()), $0))
-    pat = args["PATTERN"]
     save_line = $0
     save_lineno = LINE()
 
-    dbg__print("parse", 5, "(xeq_cmd__ignore) CALLING read_lines_until()")
-    readstat = read_lines_until(pat, DISCARD)
-    dbg__print("parse", 5, "(xeq_cmd__ignore) RETURNED FROM read_lines_until() => " ppf__bool(readstat))
+    $1 = ""
+    pat = ltrim($0)
+
+    dbg__print("parse", 5, "(parse__ignore) CALLING read_lines_until()")
+    readstat = read_lines_until(pattern_to_regexp(pat), DISCARD, "@ignore" TOK_SPACE pat)
+    dbg__print("parse", 5, "(parse__ignore) RETURNED FROM read_lines_until() => " ppf__bool(readstat))
     if (readstat != TRUE)
-        error(sprintf("%s: Pattern '%s' not found%s",
-                      ME(), pat, save_line),
+        error(sprintf("@ignore: Pattern '%s' not found%s",
+                      pat, save_line),
               "", save_lineno)
-    dbg__print("parse", 5, "(xeq_cmd__ignore) END")
+    dbg__print("parse", 5, "(parse__ignore) END")
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
 
@@ -10208,22 +10251,18 @@ function xeq_cmd__list(args,
 #*****************************************************************************
 # @literal   PATTERN
 function xeq_cmd__literal(args,
-                          pat, readstat, save_line, save_lineno, lit_block)
+                          pat, readstat, save_line, save_lineno, lit_block, invoc_block)
 {
     dbg__print("parse", 5, sprintf("(xeq_cmd__literal) START dstblk=%d, mode=%s, $0='%s'",
                                 DSTBLK(), ppf__1flag(ATMODE()), $0))
     pat = args["PATTERN"]
-    save_line = $0
-    save_lineno = LINE()
-    lit_block = blk_new(BLK_AGG)
 
-    dbg__print("parse", 5, "(xeq_cmd__literal) CALLING read_lines_until()")
-    readstat = read_lines_until(pat, lit_block)
-    dbg__print("parse", 5, "(xeq_cmd__literal) RETURNED FROM read_lines_until() => " ppf__bool(readstat))
-    if (readstat != TRUE)
-        error(sprintf("%s: Pattern '%s' not found%s",
-                      ME(), pat, VERBOSE() ? TOK_NEWLINE save_line : EMPTY),
-              "", save_lineno)
+    # Grab the Agg block created at parse time
+    invoc_block = args[0, "invoc_block"]
+    if (! ((invoc_block, 0, "agg_block") in blktab))
+        panic(sprintf("(xeq_cmd__literal) Invoc block %d has no 'agg_block' that @literal requires",
+                      invoc_block))
+    lit_block = blktab[invoc_block, 0, "agg_block"]
 
     dbg__print("parse", 5, sprintf("(xeq_cmd__literal) CALLING ship_out(BLKNUM, '%s')", lit_block))
     ship_out(OBJ_BLKNUM, lit_block)
@@ -10844,22 +10883,26 @@ function ppf__BLK_USER(blknum,
 #
 #       - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 #
+#       @nextfile : immediate : This one is dangerous.
+#       Should only work at top parse level.
+#
 #*****************************************************************************
 # @nextfile
-function xeq_cmd__nextfile(args,
-                           readstat, save_line, save_lineno)
+function parse__nextfile(    readstat, save_line, save_lineno)
 {
-    dbg__print("parse", 5, sprintf("(xeq_cmd__nextfile) START dstblk=%d, mode=%s, $0='%s'",
+    dbg__print("parse", 5, sprintf("(parse__nextfile) START dstblk=%d, mode=%s, $0='%s'",
                                 DSTBLK(), ppf__1flag(ATMODE()), $0))
+    if (__parse_depth != 1)
+        error("@nextfile: Not at top level")
     save_line = $0
     save_lineno = LINE()
 
-    dbg__print("parse", 5, "(xeq_cmd__nextfile) CALLING read_lines_until()")
-    readstat = read_lines_until("", DISCARD)
-    dbg__print("parse", 5, "(xeq_cmd__nextfile) RETURNED FROM read_lines_until() => " ppf__bool(readstat))
+    dbg__print("parse", 5, "(parse__nextfile) CALLING read_lines_until()")
+    readstat = read_lines_until(EMPTY, DISCARD, "@nextfile")
+    dbg__print("parse", 5, "(parse__nextfile) RETURNED FROM read_lines_until() => " ppf__bool(readstat))
     if (readstat != TRUE)
         error("@nextfile: Read error:" save_line, "", save_lineno)
-    dbg__print("parse", 5, "(xeq_cmd__nextfile) END")
+    dbg__print("parse", 5, "(parse__nextfile) END")
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
 
@@ -11169,8 +11212,16 @@ function xeq_cmd__shell(args,
                         delim, save_line, save_lineno, shell_text_in, input_file,
                         agg_block, output_file, sendto, getstat,
                         shell_cmdline, line, shell_data_blk, readstat, eval_block,
-                        pstat, old_dstblk, top_block, stream)
+                        pstat, old_dstblk, top_block, stream, invoc_block, orig_line)
 {
+    invoc_block = args[0, "invoc_block"]
+    orig_line = blktab[invoc_block, 0, "line"]
+
+    # Postpone checking security level until now so we can properly read
+    # to the delimiter.
+    if (SEC_LEVEL() >= SEC_SECURE)
+        security_violation(ME() ": Forbidden", EMPTY, orig_line)
+
     # The sendto program defaults to a reasonable shell but you can
     # specify where you want to send your data.  Possibly useful choices
     # would be an alternative shell, an email message reader, or
@@ -11178,25 +11229,17 @@ function xeq_cmd__shell(args,
     # the Unix sense, i.e., reading from standard input and writing to
     # standard output).  Standard error is not redirected, so any errors
     # will appear on the user's terminal.
-    save_line = $0
-    save_lineno = LINE()
     delim = args["DELIM"]
     sendto = (args[0, "narg"] == 1) ? user_shell() : rm_quotes(args["PROG"])
 
-    shell_data_blk = blk_new(BLK_AGG)
-    readstat = read_lines_until(delim, shell_data_blk)
-    if (readstat != TRUE)
-        error(sprintf("%s: Delimiter '%s' not found%s",
-                      ME(), delim, VERBOSE() ? TOK_NEWLINE save_line : EMPTY),
-              "", save_lineno)
-
-    # Postpone checking security level until now so we can properly read
-    # to the delimiter.
-    if (SEC_LEVEL() >= SEC_SECURE)
-        security_violation(ME() ": Forbidden")
-
     input_file  = mktemp(tmpdir() "m2ShInp.XXXXXX")
     output_file = mktemp(tmpdir() "m2ShOut.XXXXXX")
+
+    # Grab the Agg block created at parse time
+    if (! ((invoc_block, 0, "agg_block") in blktab))
+        panic(sprintf("(xeq_cmd__shell) Invoc block %d has no 'agg_block' that @data requires",
+                      invoc_block))
+    shell_data_blk = blktab[invoc_block, 0, "agg_block"]
 
     processed_text_blk = blk_new(BLK_AGG)
     stream = stream_next_unused()
@@ -11219,7 +11262,7 @@ function xeq_cmd__shell(args,
     while (TRUE) {
         getstat = getline line < output_file
         if (getstat == ERROR)
-            warn(ME() ": Error reading file '" output_file "'")
+            warn(ME() ": Error reading file '" output_file "'", EMPTY, orig_line)
         if (getstat != OKAY)
             break
         blk_append(agg_block, OBJ_LITERAL, line)
@@ -14862,6 +14905,7 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
     split("", __btoken)
     __buffer              = EMPTY
     __curr_level          = ROOT_LEVEL
+    __parse_depth         = ROOT_LEVEL
 
     srand()                     # Seed random number generator
     stk_push(__ns_stack, M2_SYSNS)
@@ -15043,7 +15087,7 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
         TYPE_COMMAND   "cleardivert" "{ :optional :repeat STREAM:integer }"                  SUBSEP \
         TYPE_FUNCTION  "comma"       "{ VAL:string }"                                        SUBSEP \
         FLAG_IMMEDIATE "continue"    "{ :void }"                                             SUBSEP \
-        TYPE_COMMAND   "data"        "{ LIST:name! }"                                        SUBSEP \
+        FLAG_IMMEDIATE "data"        "{ LIST:name! }"                                        SUBSEP \
         TYPE_FUNCTION  "date"        "{ :void }"                                             SUBSEP \
         TYPE_COMMAND   "debug"       "{ :optional TEXT:rest! }"                              SUBSEP \
         TYPE_COMMAND   "decr"        "{ NAME:lval :optional N:integer=1 }"                   SUBSEP \
@@ -15089,7 +15133,7 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
         FLAG_IMMEDIATE "foreach"     "{ VAR:name! NAME:name! }"                              SUBSEP \
         TYPE_FUNCTION  "format"      "{ FMT:string :optional :repeat ARG:string }"           SUBSEP \
         TYPE_FUNCTION  "geodist"     "{ LAT1:float LON1:float LAT2:float LON2:float }"       SUBSEP \
-        TYPE_COMMAND   "glob"        "{ LIST:name! PATTERN:rest }"                           SUBSEP \
+        TYPE_COMMAND   "glob"        "{ LIST:name! GLOB:rest }"                              SUBSEP \
         TYPE_FUNCTION  "gregdate"    "{ MJD:integer }"                                       SUBSEP \
         TYPE_FUNCTION  "hex"         "{ VAL:string }"                                        SUBSEP \
         TYPE_FUNCTION  "hms"         "{ HR:float }"                                          SUBSEP \
@@ -15099,7 +15143,7 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
         TYPE_FUNCTION  "ifelse"      "{ :repeat ARG:string! }"                               SUBSEP \
         TYPE_FUNCTION  "ifndef"      "{ SYM:name! TRUE:string! :optional FALSE:string! }"    SUBSEP \
         TYPE_FUNCTION  "ifx"         "{ EXPR:string TRUE:string! :optional FALSE:string! }"  SUBSEP \
-        TYPE_COMMAND   "ignore"      "{ PATTERN:rest }"                                      SUBSEP \
+        FLAG_IMMEDIATE "ignore"      "{ PATTERN:rest }"                                      SUBSEP \
         TYPE_COMMAND   "import"      "{ LIB:name! FILE:filename }"                           SUBSEP \
         TYPE_COMMAND   "include"     "{ FILE:filename }"                                     SUBSEP \
         TYPE_COMMAND   "incr"        "{ NAME:lval :optional N:integer=1 }"                   SUBSEP \
@@ -15115,7 +15159,7 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
         TYPE_FUNCTION  "len"         "{ SYM:name! }"                                         SUBSEP \
         TYPE_COMMAND   "linsert"     "{ LIST:name! :repeat ITEM:string }"                    SUBSEP \
         FLAG_IMMEDIATE "list"        "{ :repeat LIST:name! }"                                SUBSEP \
-        TYPE_COMMAND   "literal"     "{ PATTERN:rest }"                                      SUBSEP \
+        FLAG_IMMEDIATE "literal"     "{ PATTERN:rest }"                                      SUBSEP \
         TYPE_FUNCTION  "ljust"       "{ SYM:name! :optional WIDTH:integer }"                 SUBSEP \
         FLAG_IMMEDIATE "local"       "{ :repeat NAME:name! }"                                SUBSEP \
         FLAG_IMMEDIATE "longdef"     "{ NAME:name! }"                                        SUBSEP \
@@ -15128,7 +15172,7 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
         TYPE_COMMAND   "namespace"   "{ NAMESPACE:name! }"                                   SUBSEP \
         FLAG_IMMEDIATE "newcmd"      "{ NAME:name! :optional SIGNATURE:rest! }"              SUBSEP \
         FLAG_IMMEDIATE "next"        "{ VAR:name! }"                                         SUBSEP \
-        TYPE_COMMAND   "nextfile"    "{ :void }"                                             SUBSEP \
+        FLAG_IMMEDIATE "nextfile"    "{ :void }"                                             SUBSEP \
         TYPE_FUNCTION  "ns"          "{ :void }"                                             SUBSEP \
         TYPE_COMMAND   "nsinclude"   "{ FILE:filename }"                                     SUBSEP \
         FLAG_IMMEDIATE "of"          "{ TEXT:rest! }"                                        SUBSEP \
@@ -15156,7 +15200,7 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
         TYPE_COMMAND   "sfiledata"   "{ LIST:name! FILE:filename }"                          SUBSEP \
         TYPE_COMMAND   "sfiledef"    "{ NAME:lval FILE:filename }"                           SUBSEP \
         TYPE_COMMAND   "sfiledefine" "{ NAME:lval FILE:filename }"                           SUBSEP \
-        TYPE_COMMAND   "shell"       "{ DELIM:string :optional PROG:rest }"                  SUBSEP \
+        FLAG_IMMEDIATE "shell"       "{ DELIM:string :optional PROG:rest }"                  SUBSEP \
         TYPE_COMMAND   "shift"       "{ LIST:name! }"                                        SUBSEP \
         TYPE_FUNCTION  "sig"         "{ NAME:name! }"                                        SUBSEP \
         TYPE_COMMAND   "simport"     "{ LIB:name! FILE:filename }"                           SUBSEP \

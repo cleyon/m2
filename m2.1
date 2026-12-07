@@ -916,6 +916,17 @@ Command format:
 Discard input until a line that matches regular expression
 .Va PATTERN
 is found.
+.Em Note :
+Ignored lines are read (and ignored) immediately, as soon as
+.Ic @ignore
+is seen, regardless of execution logic.
+This is so you can add a line like
+.Dl @ignore Skip_Bad_Text_For_Now
+in a file and not ponder if it will have effect or not.
+See section
+.Sx Patterns
+for further information on
+.Va PATTERN .
 .It Ic @import No "" Bro Ar LIB Ns No :name! Ar FILE Ns No :filename Brc
 Like
 .Ic @include
@@ -1017,6 +1028,10 @@ See also
 .It Ic @literal No "" Bro Ar PATTERN Ns No :rest Brc
 Read and print input literally, without interpretation, until line that
 matches regular expression
+.Va PATTERN .
+See section
+.Sx Patterns
+for further information on
 .Va PATTERN .
 .It Ic @local No "" Bro :repeat Ar NAME Ns No :name! Brc
 Declare
@@ -1193,6 +1208,10 @@ reader, or
 It must be a program that functions as a filter (in the Unix sense,
 i.e., reading from standard input and writing to standard output).
 Standard error is not redirected, so any errors will appear on the terminal.
+See section
+.Sx Patterns
+for further information on
+.Va PATTERN .
 .It Ic @shift No "" Bro Ar LIST Ns No :name! Brc
 Remove and discard the first (leftmost) item from
 .Va LIST .
@@ -2444,6 +2463,46 @@ ns2::X=@ns2::X@
 m2::X=@X@
 \ \ \ \(rA m2::X=A very normal @define command
 .Ed
+.Ss Patterns
+Commands
+.Ic @ignore ,
+.Ic @literal ,
+and
+.Ic @shell
+all read subsequent lines from the input stream,
+stopping when the line matches a
+.Va PATTERN .
+.Ic @data
+also reads lines but its pattern is fixed as
+.Qq @enddata .
+Although
+.Va PATTERN
+is treated as a regular expression, it is considered to be anchored
+at the beginning and end of the line, as with meta-characters
+.Ql ^
+and
+.Ql $ .
+In other words, PATTERN will be recognized as special
+only when on a line by itself.
+This is so code like the following works as expected:
+.Pp
+.Bd -literal -offset indent
+@ignore end
+Send a vendor on a bender
+Something I very much want to ignore
+end
+.Ed
+.Pp
+Pattern
+.Qq end
+is treated as
+.Ql ^end$ .
+If this anchoring is not desired, enclose PATTERN in
+.Ql /
+characters, as in
+.Dl Ic @ignore / Ns Va PATTERN Ns Ic /
+and it will be treated as a normal regular expression with
+no anchoring.
 .Ss Sequences
 .Nm
 supports named sequences, which are integer values.  By default,

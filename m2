@@ -1,11 +1,10 @@
 #!/usr/bin/awk -f
-#!/usr/local/bin/mawk -f
 #!/usr/local/bin/gawk -f
 #
 #*********************************************************** -*- mode: Awk -*-
 #
 #  File:        m2
-#  Time-stamp:  <2026-12-07 09:58:00 cleyon>
+#  Time-stamp:  <2026-12-11 14:05:54 cleyon>
 #  Author:      Christopher Leyon <cleyon@gmail.com>
 #  Created:     <2020-10-22 09:32:23 cleyon>
 #
@@ -44,7 +43,7 @@
 #*****************************************************************************
 
 BEGIN {
-    M2_VERSION = "6.4.0"
+    M2_VERSION = "6.4.1"
 
     # Specify a shell for m2 to use for running utility programs.
     # It is expected to be compatible with Bourne shell syntax:
@@ -58,7 +57,7 @@ BEGIN {
         # ksh, etc), the PROG array key for the SHELL *must* be "sh".
         PROG[SHELL = "sh"] = _safe_shell
     else
-        print("m2:External program '" _safe_shell "' not found") | "cat 1>&2"
+        print("m2|External program '" _safe_shell "' not found") | "cat 1>&2"
 
     # Customize these paths as needed for correct operation on your
     # system.  They are assumed to be safe to run even at security level
@@ -80,7 +79,7 @@ BEGIN {
         if (awk_stat(_progs[_p]))
             PROG[awk_basename(_progs[_p])] = _progs[_p]
         else
-            print("m2:External program '" _progs[_p] "' not found") | "cat 1>&2"
+            print("m2|External program '" _progs[_p] "' not found") | "cat 1>&2"
 
     # See the "SECURITY CONSIDERATIONS" section of the manual for more info:
     #
@@ -118,6 +117,7 @@ BEGIN {
     EX_OK            =  0
     EX_M2_ERROR      =  1       # internal error()
     EX_USER_REQUEST  =  2       # m2 @error command
+    EX_DATAERR       = 65       # @expr@ math error (e.g., divide by 0)
     EX_NOINPUT       = 66       # failure to process any files
     EX_SOFTWARE      = 70       # panic()
     EX_NOPERM        = 77       # security violation
@@ -714,12 +714,12 @@ function mktemp(path_template,
 }
 
 
-function min(m, n)
+function mth__min(m, n)
 {
     return m < n ? m : n
 }
 
-function max(m, n)
+function mth__max(m, n)
 {
     return m > n ? m : n
 }
@@ -1225,9 +1225,9 @@ function expand_braces(s,
         mtext = substr(s, atbr+2, cb-atbr-2)
         rtext = substr(s, cb+1)
         if (dbg__sys_level_p("braces", 7)) {
-            print_debugfile("m2debug:   expand_braces: ltext='" ltext "'")
-            print_debugfile("m2debug:   expand_braces: mtext='" mtext "'")
-            print_debugfile("m2debug:   expand_braces: rtext='" rtext "'")
+            print_debugfile("m2debug|   expand_braces: ltext='" ltext "'")
+            print_debugfile("m2debug|   expand_braces: mtext='" mtext "'")
+            print_debugfile("m2debug|   expand_braces: rtext='" rtext "'")
         }
 
         # Fix quoted right brace
@@ -1258,7 +1258,7 @@ function expand_braces(s,
                               macro["urtext"], macro["fn"],
                               VERBOSE() ? " [(expand_braces) macro_expand() failed && __STRICT__[def] AAA]" : ""))
             if (dbg__sys_level_p("braces", 6))
-                print_debugfile("m2debug:   expand_braces: expand='" macro["expansion"] "'")
+                print_debugfile("m2debug|   expand_braces: expand='" macro["expansion"] "'")
         }
         s = ltext macro["expansion"] rtext
     }
@@ -1505,6 +1505,12 @@ function security_violation(text, file, line)
 {
     warn(text, file, line)
     abend("SECURITY VIOLATION", EX_NOPERM)
+}
+
+function mth__error(text, file, line)
+{
+    warn(text, file, line)
+    abend("MATH ERROR", EX_DATAERR)
 }
 
 
@@ -1844,7 +1850,7 @@ function dbg__print(dsys, lev, text,
                     msg)
 {
     if (dbg__sys_level_p(dsys, lev)) {
-        #print_debugfile("m2debug:" text)
+        #print_debugfile("m2debug|" text)
         msg = tag_format_text("m2debug", text)
         print_debugfile(msg)
     }
@@ -1857,18 +1863,18 @@ function dbg__print_block(dsys, lev, blknum, description,
     if (! dbg__sys_level_p(dsys, lev))
         return
 ##    blknum = blknum+0
-    print_debugfile("m2debug:(dbg__print_block) blknum = " blknum)
+    print_debugfile("m2debug|(dbg__print_block) blknum = " blknum)
     if (! ((blknum, 0, "type") in blktab))
         panic("(dbg__print_block) No 'type' field for block " blknum)
     block_type = blk_type(blknum)
-    # print_debugfile("m2debug:(dbg__print_block) block_type = " block_type)
+    # print_debugfile("m2debug|(dbg__print_block) block_type = " block_type)
     blk_label = ppf__1flag(block_type)
 
-    print_debugfile(sprintf("m2debug:Block # %d, Type=%s\n\"%s\"", blknum, blk_label, description))
+    print_debugfile(sprintf("m2debug|Block # %d, Type=%s\n\"%s\"", blknum, blk_label, description))
     print_debugfile(ppf__BLK(blknum))
     if (((blknum, 0, "body_block") in blktab)) {
         body_block = blktab[blknum, 0, "body_block"]
-        print_debugfile(sprintf("m2debug:Block # %d, %s", body_block, blk_label, "body_ block from above"))
+        print_debugfile(sprintf("m2debug|Block # %d, %s", body_block, blk_label, "body_ block from above"))
         print_debugfile(ppf__BLK(body_block))
     }
 }
@@ -3228,7 +3234,7 @@ function blk_dump_block_raw(blknum,
             slot_type_str = ""
             if (f[BFN_TAG] == "slot_type")
                 slot_type_str = sprintf(" (%s)", ppf__1flag(blk_ll_slot_type(f[BFN_BNUM], f[BFN_SLOT])))
-            print_debugfile("m2debug:blknum=" f[BFN_BNUM] \
+            print_debugfile("m2debug|blknum=" f[BFN_BNUM] \
                             ", slot=" f[BFN_SLOT] \
                             ", tag=" f[BFN_TAG] \
                             " => '" blktab[f[BFN_BNUM], f[BFN_SLOT], f[BFN_TAG]] "'" slot_type_str)
@@ -3649,17 +3655,17 @@ function execute__invoc_command(invoc_block,
 #*****************************************************************************
 function dump_parse_stack(    level, block, block_type)
 {
-    print_debugfile("m2debug:(dump_parse_stack) BEGIN")
+    print_debugfile("m2debug|(dump_parse_stack) BEGIN")
     if (stk_depth(__parse_stack) == 0)
-        print_debugfile("m2debug:(dump_parse_stack) Parse stack is empty")
+        print_debugfile("m2debug|(dump_parse_stack) Parse stack is empty")
     else
         for (level = stk_depth(__parse_stack); level > 0; level--) {
             block = __parse_stack[level]
             block_type = blk_type(block)
-            print_debugfile("m2debug:(dump_parse_stack) Level " level ", block # " block ", type=" ppf__1flag(block_type) )
+            print_debugfile("m2debug|(dump_parse_stack) Level " level ", block # " block ", type=" ppf__1flag(block_type) )
             dbg__print_block("xeq", -1, block)
         }
-    print_debugfile("m2debug:(dump_parse_stack) END")
+    print_debugfile("m2debug|(dump_parse_stack) END")
 }
 
 
@@ -4118,7 +4124,7 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                                          : panic("Can't happen")
                                 if (dbg__sys_level_p("nam", 5) ||
                                     dbg__sys_level_p("parse", 3))
-                                    print_debugfile(sprintf("m2debug:(parse) [%s] Declaring '%s'::'%s' (lev=%d) as type %s",
+                                    print_debugfile(sprintf("m2debug|(parse) [%s] Declaring '%s'::'%s' (lev=%d) as type %s",
                                                             parser_label,
                                                             info__get(info2, "ns"), info__get(info2, "name"),
                                                             LEVEL(), ppf__1flag(new_type)))
@@ -4189,7 +4195,7 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                                                new_level)) {
                                 if (dbg__sys_level_p("nam", 5) ||
                                     dbg__sys_level_p("parse", 3))
-                                    print_debugfile(sprintf("m2debug:(parse) [%s] Declaring '%s'::'%s' (lev=%d) as type %s",
+                                    print_debugfile(sprintf("m2debug|(parse) [%s] Declaring '%s'::'%s' (lev=%d) as type %s",
                                                             parser_label,
                                                             info__get(info2, "ns"), info__get(info2, "name"),
                                                             new_level, ppf__1flag(new_type)))
@@ -4991,17 +4997,17 @@ function dump__names(target_namespace, filter_flags, include_sys,
 
         if (target_namespace != PTYPE_ANY &&
             target_namespace != ns) {
-            # print_debugfile(sprintf("m2debug:(dump__names) ns filter: ns=%s, name=%s, code=%s, filter=%s",
+            # print_debugfile(sprintf("m2debug|(dump__names) ns filter: ns=%s, name=%s, code=%s, filter=%s",
             #                         ns, name, ppf__1flag(code), ppf__1flag(filter_flags)))
             continue
         }
         if (! flag_alltrue_p(code, filter_flags)) {
-            # print_debugfile(sprintf("m2debug:(dump__names) flags filter: ns=%s, name=%s, code=%s, filter=%s",
+            # print_debugfile(sprintf("m2debug|(dump__names) flags filter: ns=%s, name=%s, code=%s, filter=%s",
             #                         ns, name, ppf__1flag(code), ppf__1flag(filter_flags)))
             continue
         }
         if (flag_1true_p(code, FLAG_SYSTEM) && !include_system) {
-            # print_debugfile(sprintf("m2debug:(dump__names) include_system filter: ns=%s, name=%s, code=%s, filter=%s",
+            # print_debugfile(sprintf("m2debug|(dump__names) include_system filter: ns=%s, name=%s, code=%s, filter=%s",
             #                         ns, name, ppf__1flag(code), ppf__1flag(filter_flags)))
             continue
         }
@@ -5062,7 +5068,7 @@ function nam_ll_write_ns(ns, name, level, code,
     # dbg__* functions in this procedure, otherwise nasty loops ensue.
     if (sys__in("__DBG__", "nam") &&
         sys__read("__DBG__", "nam") >= 5)
-        print_debugfile(sprintf("m2debug:(nam_ll_write_ns) namtab[%s, \"%s\", %d, 'code'] = %s",
+        print_debugfile(sprintf("m2debug|(nam_ll_write_ns) namtab[%s, \"%s\", %d, 'code'] = %s",
                                 ns, name, level, code))
 
     msg = sprintf("[Name Update] '%s'::'%s' (lev=%d) := Code '%s'",
@@ -6142,7 +6148,7 @@ function zig__get_next_arg(invoc,
         } else {
             if      (sp  == NOT_FOUND) earliest = tab
             else if (tab == NOT_FOUND) earliest = sp
-            else                       earliest = min(sp, tab)
+            else                       earliest = mth__min(sp, tab)
             invoc["curr_arg"]  = substr(r, 1, earliest - 1)
             invoc["remaining"] = ltrim(substr(r, earliest)) # preserve {
         }
@@ -6301,7 +6307,7 @@ function stk_push(stack, new_elem,
 
     if (dbg__sys_level_p("stk", 5)) {
         siz = stack[0]
-        print_debugfile(sprintf("m2debug:(stk_push) %s[%d] := %s",
+        print_debugfile(sprintf("m2debug|(stk_push) %s[%d] := %s",
                                 stack["name"], siz+1, new_elem))
     }
     return stack[++stack[0]] = new_elem
@@ -6334,7 +6340,7 @@ function stk_replace_top(stack, new_elem)
         dbg__print("divert", 2, sprintf("(stk_replace_top) __DIVNUM__ now %d", new_elem))
     }
     if (dbg__sys_level_p("stk", 5))
-        print_debugfile(sprintf("m2debug:(stk_replace_top) %s[%d] := %s",
+        print_debugfile(sprintf("m2debug|(stk_replace_top) %s[%d] := %s",
                                 stack["name"], stack[0], new_elem))
     return stack[stack[0]] = new_elem
 }
@@ -6361,7 +6367,7 @@ function stk_pop(stack,
     }
 
     if (dbg__sys_level_p("stk", 5)) {
-        print_debugfile(sprintf("m2debug:(stk_pop) %s[%d] => %s",
+        print_debugfile(sprintf("m2debug|(stk_pop) %s[%d] => %s",
                                 stkname, siz, old_top))
     }
     return old_top
@@ -6869,7 +6875,7 @@ function syminfo_store(info, new_val,
     ilevel = info__get(info, "level")
     ihasbracket = info__get(info, "has_bracket")
     if (dbg5)
-        print_debugfile(sprintf("m2debug:(syminfo_store) START name='%s', level=%d",
+        print_debugfile(sprintf("m2debug|(syminfo_store) START name='%s', level=%d",
                                 iname, ilevel))
 
     # At this point:
@@ -6939,7 +6945,7 @@ function syminfo_store(info, new_val,
         }
 
         if (dbg5) {
-            print_debugfile(sprintf("m2debug:(syminfo_store) LOOP BOTTOM: name='%s', key='%s', level=%d, code='%s', good=%s",
+            print_debugfile(sprintf("m2debug|(syminfo_store) LOOP BOTTOM: name='%s', key='%s', level=%d, code='%s', good=%s",
                                  iname, ikey, ilevel, icode, ppf__bool(good)))
             dump__names(ins, TYPE_SYMBOL, FALSE)
             print_debugfile(dump__symbols(M2_NS, TYPE_SYMBOL, FALSE)) # print_debugfile() adds newline.  FALSE means omit system symbols
@@ -6964,7 +6970,7 @@ function syminfo_store(info, new_val,
         warn(sprintf("(syminfo_store) !good sym='%s'", iname))
     }
     if (dbg5)
-        print_debugfile(sprintf("m2debug:(syminfo_store) END;"))
+        print_debugfile(sprintf("m2debug|(syminfo_store) END;"))
 }
 
 
@@ -7049,7 +7055,7 @@ function sym_ll_write_ns(ns, name, key, level, val)
     if (sys__in("__DBG__", "sym") &&
         sys__read("__DBG__", "sym") >= 5 &&
         !nam_system_p(name))
-         print_debugfile(sprintf("m2debug:(sym_ll_write_ns) symtab[%s, \"%s\", \"%s\", %d, \"symval\"] = %s",
+         print_debugfile(sprintf("m2debug|(sym_ll_write_ns) symtab[%s, \"%s\", \"%s\", %d, \"symval\"] = %s",
                                 ns, name, key, level, val))
 
     if (ns == M2_ENVNS) {
@@ -7072,7 +7078,7 @@ function sym_ll_write_ns(ns, name, key, level, val)
             sys__write("__SYNC__", SYNC_LINE)
         }
     } else if (name == "__SEC_LEVEL__") {
-        val = max(SEC_LEVEL(), val) # Don't allow __SEC_LEVEL__ to decrease
+        val = mth__max(SEC_LEVEL(), val) # Don't allow __SEC_LEVEL__ to decrease
         if (val >= SEC_PARANOID)
             sym_destroy_all_deferred()
     } else if (name == "__FMT__" &&
@@ -7081,7 +7087,7 @@ function sym_ll_write_ns(ns, name, key, level, val)
         # Maintain equivalence:  __FMT__[number] === CONVFMT
         if (sys__in("__DBG__", "sym") &&
             sys__read("__DBG__", "sym") >= 7)
-            print_debugfile(sprintf("m2debug:(sym_ll_write_ns) Setting CONVFMT to %s", val))
+            print_debugfile(sprintf("m2debug|(sym_ll_write_ns) Setting CONVFMT to %s", val))
         CONVFMT = val
     }
 
@@ -7103,7 +7109,7 @@ function sym_ll_incr_ns(ns, name, key, level, incr)
     if (sys__in("__DBG__", "sym") &&
         sys__read("__DBG__", "sym") >= 5 &&
         !nam_system_p(name))
-        print_debugfile(sprintf("m2debug:(sym_ll_incr_ns) symtab[%s, \"%s\", \"%s\", %d, \"symval\"] += %d",
+        print_debugfile(sprintf("m2debug|(sym_ll_incr_ns) symtab[%s, \"%s\", \"%s\", %d, \"symval\"] += %d",
                              ns, name, key, level, incr))
     return symtab[ns, name, key, level, "symval"] += incr
 }
@@ -7142,7 +7148,7 @@ function lis__ll_incr_ns(ns, lis, idx, level, incr,
     if (sys__in("__DBG__", "sym") &&
         sys__read("__DBG__", "sym") >= 5 &&
         !nam_system_p(lis))
-        print_debugfile(sprintf("m2debug:(lis__ll_incr) List %s[%s] (level %d) += %d",
+        print_debugfile(sprintf("m2debug|(lis__ll_incr) List %s[%s] (level %d) += %d",
                                 lis, idx, level, incr))
 
     if (! ((ns, lis, NOKEY, level, "agg_block") in symtab))
@@ -7610,7 +7616,7 @@ function bool__tokenize_string(s,
     dbg__print("bool", 7, "(bool__tokenize_string) DONE; __bnf=" __bnf)
     if (dbg__sys_level_p("bool", 3))
         for (i = 1; i <= __bnf; i++)
-            dbg__print("bool", 3, sprintf("m2debug:(bool__tokenize_string) __btoken[%d]='%s'", i, __btoken[i]))
+            dbg__print("bool", 3, sprintf("m2debug|(bool__tokenize_string) __btoken[%d]='%s'", i, __btoken[i]))
 }
 
 
@@ -8599,7 +8605,7 @@ function dump__symbols(target_namespace, filter_flags, include_sys, # caller nam
                                     name, key, code))
         if (target_namespace != PTYPE_ANY &&
             target_namespace != ns) {
-            # print_debugfile(sprintf("m2debug:(dump__names) ns filter: ns=%s, name=%s, code=%s, filter=%s",
+            # print_debugfile(sprintf("m2debug|(dump__names) ns filter: ns=%s, name=%s, code=%s, filter=%s",
             #                         ns, name, ppf__1flag(code), ppf__1flag(filter_flags)))
             continue
         }
@@ -8709,12 +8715,12 @@ function dump__commands(target_namespace, type, include_sys,
     cnt = 0
     for (s in symtab) {
         split(s, f, SUBSEP)
-        # print_debugfile("m2debug:f[1]=" f[SFN_NS])
-        # print_debugfile("m2debug:f[2]=" f[SFN_NAME])
-        # print_debugfile("m2debug:f[3]=" f[SFN_KEY])
-        # print_debugfile("m2debug:f[4]=" f[SFN_LEVEL])
-        # print_debugfile("m2debug:f[5]=" f[SFN_TAG])
-        # print_debugfile("m2debug:value => " symtab[f[SFN_NS], f[SFN_NAME], f[SFN_KEY], f[SFN_LEVEL], f[SFN_TAG]a])
+        # print_debugfile("m2debug|f[1]=" f[SFN_NS])
+        # print_debugfile("m2debug|f[2]=" f[SFN_NAME])
+        # print_debugfile("m2debug|f[3]=" f[SFN_KEY])
+        # print_debugfile("m2debug|f[4]=" f[SFN_LEVEL])
+        # print_debugfile("m2debug|f[5]=" f[SFN_TAG])
+        # print_debugfile("m2debug|value => " symtab[f[SFN_NS], f[SFN_NAME], f[SFN_KEY], f[SFN_LEVEL], f[SFN_TAG]a])
 
         if (f[SFN_TAG] != "user_block") continue      # Q&D
         code = nam_ll_read_ns(f[SFN_NS], f[SFN_NAME], f[SFN_LEVEL])
@@ -9964,7 +9970,7 @@ function ppf__BLK_IF(blknum)
 #       it immediately upon being seen, regardless
 #       of context.  You can't wait around if you need to
 #       see if certain criteria will be met or not.
-
+#
 #*****************************************************************************
 # @ignore    PATTERN
 function parse__ignore(    pat, readstat, save_line, save_lineno)
@@ -12076,12 +12082,12 @@ function _c3_eval(evalp,
     # _c3__Sexpr set in calc3_eval()
     e = _c3_expr(evalp)
     if (_c3__f <= length(_c3__Sexpr))
-        error(sprintf("Math expression error at '%s'%s",
-                      substr(_c3__Sexpr, _c3__f),
-                      VERBOSE() ? TOK_NEWLINE $0 : EMPTY))
+        mth__error(sprintf("Math expression error at '%s'%s",
+                           substr(_c3__Sexpr, _c3__f),
+                           VERBOSE() ? TOK_NEWLINE $0 : EMPTY))
     else if (match(e, /^[-+]?(nan|inf)/))
-        error(sprintf("Math expression error: '%s' returned '%s'%s",
-                      _c3__Sexpr, e, VERBOSE() ? TOK_NEWLINE $0 : EMPTY))
+        mth__error(sprintf("Math expression error: '%s' returned '%s'%s",
+                           _c3__Sexpr, e, VERBOSE() ? TOK_NEWLINE $0 : EMPTY))
     else
         return e
 }
@@ -12161,9 +12167,9 @@ function _c3_term(evalp,
                 e = e * f
             else {
                 if (f == 0)         # Ugh
-                    error(sprintf("%s: Division by zero%s",
-                                  "@expr " _c3__Sexpr "@",
-                                  VERBOSE() ? TOK_NEWLINE __ship_text : EMPTY))
+                    mth__error(sprintf("%s: Division by zero%s",
+                                       "@expr " _c3__Sexpr "@",
+                                       VERBOSE() ? TOK_NEWLINE __ship_text : EMPTY))
                 e = (op == "/") ? e / f : e % f
             }
         }
@@ -12221,22 +12227,25 @@ function _c3_factor3(evalp,
     # function"()", i.e., zero arguments
     if (match(e, /^([A-Za-z#_][A-Za-z#_0-9]+)?\(\)/)) {
         fun = _c3_advance()
-        if (fun ~ /^and()/)   return TRUE
-        if (fun ~ /^or()/)    return FALSE
-        if (fun ~ /^rand()/)  return rand()
-        if (fun ~ /^srand()/) return srand()
-        error(sprintf("@expr %s@: Unknown zero-arg math function '%s'",
-                      _c3__Sexpr, (last(fun) == "(") ? chop(fun) : fun))
+        #print_stderr("(_c3_factor3) fun=" fun)
+        return (fun == "and()")  ? TRUE    \
+             : (fun == "max()")  ? 0       \
+             : (fun == "min()")  ? 0       \
+             : (fun == "or()")   ? FALSE   \
+             : (fun == "rand()") ? rand()  \
+             : (fun == "srand(") ? srand() \
+             : mth__error(sprintf("@expr %s@: Unknown zero-arg math function '%s'",
+                                  _c3__Sexpr, (last(fun) == "(") ? chop(fun) : fun))
     }
 
-    # (expr) | function(expr) | function(expr,expr) | function(expr,expr,expr)f
+    # (expr) | function(expr) | function(expr,expr) | function(expr,expr,expr)
     if (match(e, /^([A-Za-z#_][A-Za-z#_0-9]+)?\(/)) {
         fun = _c3_advance()
         # These are for *1 argument* numeric functions only, not strings/symbols
         if (fun ~ /^(abs|acos|asin|ceil|cos|deg|exp|fact|floor|int|lg|ln|log(10)?|odd|rad|randint|round|sign|sin|sqrt|srand|tan)?\(/) {
             e = _c3_expr(evalp)
             if (evalp)
-                e = _c3_calculate_function(fun, e)
+                e = _c3_calculate_fun1(evalp, fun, e)
         } else if (fun ~ /^defined\(/) {
             e2 = substr(e, 9, length(e)-9)
             if ((paren = index(e2, TOK_RPAREN)) > 0)
@@ -12248,61 +12257,42 @@ function _c3_factor3(evalp,
                 e = info__get(info, "defined")
             }
         # These are two arg numeric functions
-        } else if (fun ~ /^(atan2|comb|gcd|hypot|lcm|max|min|perm|pow)\(/) {
+        } else if (fun ~ /^(atan2|comb|gcd|hypot|lcm|perm|pow)\(/) {
             e = _c3_expr(evalp)
             if (substr(_c3__Sexpr, _c3__f, 1) != ",")
-                error(sprintf("Missing ',' at '%s'", substr(_c3__Sexpr, _c3__f)))
+                mth__error(sprintf("Missing ',' at '%s'", substr(_c3__Sexpr, _c3__f)))
             _c3__f++
             e2 = _c3_expr(evalp)
             if (evalp)
-                e = _c3_calculate_function2(fun, e, e2)
+                e = _c3_calculate_fun2(evalp, fun, e, e2)
         # select(t,e1,e2) is a three arg function
         } else if (fun ~ /^(select)\(/) {
             e = _c3_expr(evalp) # cond
             if (substr(_c3__Sexpr, _c3__f, 1) != ",")
-                error(sprintf("Missing ',' at '%s'", substr(_c3__Sexpr, _c3__f)))
+                mth__error(sprintf("Missing ',' at '%s'", substr(_c3__Sexpr, _c3__f)))
             _c3__f++
 
             which = evalp ? (e ? 2 : 3) : 0
             e2 = _c3_expr(evalp && which == 2)
             if (substr(_c3__Sexpr, _c3__f, 1) != ",")
-                error(sprintf("Missing ',' at '%s'", substr(_c3__Sexpr, _c3__f)))
+                mth__error(sprintf("Missing ',' at '%s'", substr(_c3__Sexpr, _c3__f)))
             _c3__f++
 
             e3 = _c3_expr(evalp && which == 3)
-            e = evalp ? (which == 2) ? e2 : e3 : UNKNOWN
-        } else if (fun ~ /^(and|or)\(/) {
-            # We have to look at every argument so advancement works
-            # properly.  Whether we evaluate them or not is a different
-            # story.  There must be at least one to start with because
-            # the zero-arg case is caught above.
-            still_evaluating = TRUE
-            do {
-                e = _c3_expr(evalp && still_evaluating)
-                if (evalp && still_evaluating) {
-                    if (fun == "and(" && e == 0 ||
-                        fun == "or("  && e != 0) {
-                        retval = e
-                        still_evaluating = FALSE
-                    }
-                }
-                if (substr(_c3__Sexpr, _c3__f, 1) == ")")
-                    break
-                if (substr(_c3__Sexpr, _c3__f, 1) == ",") {
-                    _c3__f++
-                    continue
-                }
-                error(sprintf("Missing ',' at '%s'", substr(_c3__Sexpr, _c3__f)))
-            } while (TRUE)
-            if (still_evaluating)
-                retval = e
-            e = retval
+            e = evalp ? (which == 2) ? e2 : e3 : ERR_MATH_EVAL
+        } else if (fun ~ /^(and|max|min|or)\(/) {
+            # NB - we haven't yet calculated a new e to pass to _c3_calculate_funN().
+            # We leave it to that function to evaluate all of its arguments and
+            # advance _c3__f to the end of its parameters as appropriate.  Note that
+            # there must exist at least one such argument to evaluate, because
+            # the zero-arg form of these functions is caught above.
+            e = _c3_calculate_funN(evalp, fun, e, e2)
         } else
-            error(sprintf("@expr %s@: Unknown math function '%s'",
-                          _c3__Sexpr, (last(fun) == "(") ? chop(fun) : fun))
+            mth__error(sprintf("@expr %s@: Unknown math function '%s'",
+                               _c3__Sexpr, (last(fun) == "(") ? chop(fun) : fun))
 
         if (substr(_c3__Sexpr, _c3__f++, 1) != ")")
-            error(sprintf("Missing ')' at '%s'", substr(_c3__Sexpr, _c3__f)))
+            mth__error(sprintf("Missing ')' at '%s'", substr(_c3__Sexpr, _c3__f)))
         return e
     }
 
@@ -12334,26 +12324,26 @@ function _c3_factor3(evalp,
                 dbg__print("expr", 7, sprintf("(_c3_factor3) Sequence '%s' => %s", e2, e))
                 return e
             } else
-                panic("(_c3_factor3) Couldn't handle '" e2 "'")
+                mth__error("Unhandled math function '" e2 "'")
         }
     }
 
     # error
-    error(sprintf("Expected number or '(' at '%s'", substr(_c3__Sexpr, _c3__f)))
+    mth__error(sprintf("Expected number or '(' at '%s'", substr(_c3__Sexpr, _c3__f)))
 }
 
 
-# Mathematical functions of one variable
-function _c3_calculate_function(fun, e,
-                                c)
+# Mathematical functions of one argument
+function _c3_calculate_fun1(evalp, fun, e,
+                            c)
 {
     if (fun == "(")        { return e }
     if (fun == "abs(")     { return abs(e) }    # e < 0 ? -e : e
     if (fun == "acos(")    { if (e < -1 || e > 1)
-                                 error(sprintf("%s%g): Math expression error", fun, e))
+                                 mth__error(sprintf("%s%g): Math expression error", fun, e))
                              return atan2(sqrt(1 - e^2), e) }
     if (fun == "asin(")    { if (e < -1 || e > 1)
-                                 error(sprintf("%s%g): Math expression error", fun, e))
+                                 mth__error(sprintf("%s%g): Math expression error", fun, e))
                              return atan2(e, sqrt(1 - e^2)) }
     if (fun == "ceil(")    { c = int(e)
                              return e > c ? c+1 : c }
@@ -12361,65 +12351,107 @@ function _c3_calculate_function(fun, e,
     if (fun == "deg(")     { return e * (360 / TAU) }
     if (fun == "exp(")     { return exp(e) }
     if (fun == "fact(")    { if (e < 0)
-                                 error(sprintf("%s%g): Math expression error", fun, e))
+                                 mth__error(sprintf("%s%g): Math expression error", fun, e))
                              return mth__factorial(e) }
     if (fun == "floor(")   { c = int(e)
                              return e < c ? c-1 : c }
     if (fun == "int(")     { return int(e) }
     if (fun == "lg(")      { if (e <= 0)
-                                 error(sprintf("%s%g): Math expression error", fun, e))
+                                 mth__error(sprintf("%s%g): Math expression error", fun, e))
                              return log(e) / LOG2 }
     if (fun == "log(" || fun == "ln(")
                            { if (e <= 0)
-                                 error(sprintf("%s%g): Math expression error", fun, e))
+                                 mth__error(sprintf("%s%g): Math expression error", fun, e))
                              return log(e) }
     if (fun == "log10(")   { if (e <= 0)
-                                 error(sprintf("%s%g): Math expression error", fun, e))
+                                 mth__error(sprintf("%s%g): Math expression error", fun, e))
                              return log(e) / LOG10 }
     if (fun == "odd(")     { return e % 2 }
     if (fun == "rad(")     { return mth__deg2rad(e) }  # e * (TAU / 360) }
     if (fun == "randint(") { if (e < 1)
-                                 error(sprintf("%s%g): Math expression error", fun, e))
+                                 mth__error(sprintf("%s%g): Math expression error", fun, e))
                              return randint2(1,int(e)) }
     if (fun == "round(")   { return mth__round(e) }
     if (fun == "sign(")    { return mth__sign(e) }
     if (fun == "sin(")     { return sin(e) }
     if (fun == "sqrt(")    { if (e < 0)
-                                 error(sprintf("%s%g): Math expression error", fun, e))
+                                 mth__error(sprintf("%s%g): Math expression error", fun, e))
                              return sqrt(e) }
     if (fun == "srand(")   { return srand(e) }
     if (fun == "tan(")     { return mth__tan(e) }
-    error(sprintf("@expr %s@: Unknown one-arg math function '%s'",
-                  _c3__Sexpr, (last(fun) == "(") ? chop(fun) : fun))
+    mth__error(sprintf("@expr %s@: Unknown one-arg math function '%s'",
+                       _c3__Sexpr, (last(fun) == "(") ? chop(fun) : fun))
 }
 
 
-# Functions of two variables
-function _c3_calculate_function2(fun, e, e2,
-                                 hmax, hmin, hr)
+# Functions with two arguments
+function _c3_calculate_fun2(evalp, fun, e, e2,
+                            hmax, hmin, hr)
 {
-    if (fun == "atan2(")   return atan2(e, e2)
-    if (fun == "comb(")    return mth__comb(int(e), int(e2))
-    if (fun == "gcd(")     return mth__gcd(e, e2)
-    if (fun == "hypot(")   { # Dangerous due to potentional overflow:
-                             #    return sqrt(e^2 + e2^2)
-                             # Better: the following algorithm computes
-                             # sqrt(x*x + y*y) without risking overflow:
-                             # https://www.johndcook.com/blog/2010/06/02/whats-so-hard-about-finding-a-hypotenuse/
-                             hmax = max(abs(e), abs(e2))
-                             hmin = min(abs(e), abs(e2))
-                             hr = hmin / hmax
-                             return hmax * sqrt(1 + hr^2)
-                           }
-    if (fun == "lcm(")     return mth__lcm(e, e2)
-    if (fun == "max(")     return e > e2 ? e : e2
-    if (fun == "min(")     return e < e2 ? e : e2
-    if (fun == "perm(")    return mth__perm(int(e), int(e2))
-    if (fun == "pow(")     return e ^ e2
-    error(sprintf("@expr %s@: Unknown two-arg math function '%s'",
-                  _c3__Sexpr, (last(fun) == "(") ? chop(fun) : fun))
+    if (fun == "hypot(") {
+        # Dangerous due to potentional overflow:
+        #    return sqrt(e^2 + e2^2)
+        # Better: the following algorithm computes
+        # sqrt(x*x + y*y) without risking overflow:
+        # https://www.johndcook.com/blog/2010/06/02/whats-so-hard-about-finding-a-hypotenuse/
+        hmax = mth__max(abs(e), abs(e2))
+        hmin = mth__min(abs(e), abs(e2))
+        hr = hmin / hmax
+        return hmax * sqrt(1 + hr^2)
+    } else
+        return (fun == "atan2(") ? atan2(e, e2)               \
+             : (fun == "comb(")  ? mth__comb(int(e), int(e2)) \
+             : (fun == "gcd(")   ? mth__gcd(e, e2)            \
+             : (fun == "lcm(")   ? mth__lcm(e, e2)            \
+             : (fun == "perm(")  ? mth__perm(int(e), int(e2)) \
+             : (fun == "pow(")   ? e ^ e2                     \
+             : mth__error(sprintf("@expr %s@: Unknown two-arg math function '%s'",
+                                  _c3__Sexpr, (last(fun) == "(") ? chop(fun) : fun))
 }
 
+
+# Functions with an arbitrary number of arguments.  We have to look at
+# every argument so advancement works properly.  Whether we *evaluate*
+# them or not is a different story.
+function _c3_calculate_funN(evalp, fun, e, e2,
+                            still_evaluating, retval, arg)
+{
+    still_evaluating = TRUE; arg = 0
+    #print_stderr("(_c3_calculate_funN) fun='" fun "'")
+    do {
+        arg++
+        e = _c3_expr(evalp && still_evaluating)
+        #print_stderr("(_c3_calculate_funN) arg=" arg ", e=" e)
+        if (evalp && still_evaluating) {
+            if (fun == "and(") {
+                if (e == 0) {
+                    retval = e
+                    still_evaluating = FALSE
+                }
+            } else if (fun == "or(") {
+                if (e != 0) {
+                    retval = e
+                    still_evaluating = FALSE
+                }
+            } else if (fun == "min(" || fun == "max(") {
+                retval = (arg == 1) ? e \
+                    : (fun == "min(") ? mth__min(retval, e)     \
+                                      : mth__max(retval, e)
+            } else
+                mth__error("Unhandled math function '" fun "'")
+        }
+        if (substr(_c3__Sexpr, _c3__f, 1) == ")")
+            break
+        if (substr(_c3__Sexpr, _c3__f, 1) == ",") {
+            _c3__f++
+            continue
+        }
+        mth__error(sprintf("Missing ',' at '%s'", substr(_c3__Sexpr, _c3__f)))
+    } while (TRUE)
+    if (still_evaluating && (fun == "and(" || fun == "or("))
+        retval = e
+    return retval
+}
 
 function _c3_advance(    tmp)
 {
@@ -12491,7 +12523,7 @@ function mth__tan(e,    c)
 {
     c = cos(e)
     if (c == 0)
-        error(sprintf("tan(%g): Math expression error", e))
+        mth__error(sprintf("tan(%g): Math expression error", e))
     return sin(e) / c
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
@@ -12730,10 +12762,10 @@ function macro_expand(macro,
         if (!emptyp(wrkM))
             error("(macro_expand) Text remains after scanning params")
         if (dbg__sys_level_p("dosubs", 7)) {
-            print_debugfile("m2debug:(macro_expand) nparam=" nparam)
+            print_debugfile("m2debug|(macro_expand) nparam=" nparam)
             for (x in param)
-                print_debugfile(sprintf("m2debug:(macro_expand) param[%d] = '%s'", x, param[x]))
-            print_debugfile("m2debug:(macro_expand) End param[]")
+                print_debugfile(sprintf("m2debug|(macro_expand) param[%d] = '%s'", x, param[x]))
+            print_debugfile("m2debug|(macro_expand) End param[]")
         }
     } else {
         dbg__print("dosubs", 5, "(macro_expand) No brace; fn='" fn "'")
@@ -12745,8 +12777,8 @@ function macro_expand(macro,
         param[0] = nam__unqualify(fn)
         if (dbg__sys_level_p("dosubs", 7)) {
             for (x in param)
-                print_debugfile(sprintf("m2debug:(macro_expand) param[%d] = '%s'", x, param[x]))
-            print_debugfile("m2debug:(macro_expand) End param[]")
+                print_debugfile(sprintf("m2debug|(macro_expand) param[%d] = '%s'", x, param[x]))
+            print_debugfile("m2debug|(macro_expand) End param[]")
         }
     }
     lfn = length(fn)
@@ -14342,11 +14374,11 @@ function exp_fn__mid(args,
     if (param_Begin >= 0) {
         substr_Begin = B
         if (param_Length < 0)
-            substr_Length = ((substr_Begin -= L) <= 0) ? min(L, B - 1) : L
+            substr_Length = ((substr_Begin -= L) <= 0) ? mth__min(L, B - 1) : L
     } else {
         substr_Begin = symlen - B + 1
         if (param_Length < 0)
-            substr_Length = ((substr_Begin -= L) <= 0) ? min(L, symlen - B) : L
+            substr_Length = ((substr_Begin -= L) <= 0) ? mth__min(L, symlen - B) : L
     }
     result = substr(str, substr_Begin, substr_Length)
     # Double substr() call here because sometimes (in pathological
@@ -14877,6 +14909,7 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
     ERR_PARSE_MISMATCH    = -102
     ERR_PARSE_DEPTH       = -103
     ERR_SCAN_INVALID_NAME = -104
+    ERR_MATH_EVAL         = -105
 
     # Useful regexps
     __regexp[":boolean"]  = __regexp[":filename"] = ".*"
@@ -15646,7 +15679,7 @@ function end_program(diverted_streams_final_disposition,
                      i, timestamp, stream, exit_code, b)
 {
     if (debugging_enabled_p())
-        print_debugfile(sprintf("m2:%s %s%s", "END PROGRAM", "Cave closing soon",
+        print_debugfile(sprintf("m2|%s %s%s", "END PROGRAM", "Cave closing soon",
                         VERBOSE() ? ".  All adventurers exit immediately through Main Office." : ""))
 
     run_hook("m2_end")
@@ -15689,7 +15722,7 @@ function end_program(diverted_streams_final_disposition,
     #     blk_nicer_dump_blktab()
 
     if (debugging_enabled_p())
-        print_debugfile(sprintf("m2:%s %d",
+        print_debugfile(sprintf("m2|%s %d",
                                 (exit_code == EX_NOINPUT ? "NOFILE" \
                                : exit_code == EX_OK      ? "END" \
                                :                           "ERROR"),

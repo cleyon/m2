@@ -1,1 +1,2 @@
 m2|short_and.m2:12: @expr 1/0@: Division by zero
+m2|MATH ERROR 65

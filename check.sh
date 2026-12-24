@@ -151,6 +151,23 @@ lines()
 }
 
 
+describe_exit_code()
+{
+    local desc
+    case $1 in
+        0)  desc="OK" ;;
+        1)  desc="M2 ERROR" ;;    # internal error()
+        2)  desc="USER ERROR" ;;  # @error TEXT
+        65) desc="MATH ERROR" ;;  # @expr MATH@
+        66) desc="NO INPUT" ;;    # no files
+        70) desc="PANIC" ;;
+        77) desc="SECURITY VIOLATION" ;;
+        *)  desc="UNKNOWN" ;;     # should not happen
+    esac
+    printf "%d (%s)" $1 $desc
+}
+
+
 summarize_tests()
 {
     local pass_pct;     pass_pct=0.0
@@ -321,14 +338,15 @@ run_test()
     trap '[ $hanging -eq 1 ] && echo; echo; echo "!!! TEST RUN: STOP"; echo "!!! TEST RUN STATUS: INTERRUPTED - Test run incomplete"; rm -f ${TESTNAME}.expected_* ${TESTNAME}.actual_*; summarize_tests; echo "!!! JOB END: $(date)"; time_end="$(date +%s)"; elapsed=$(echo "${time_end}-${time_begin}" | bc); echo "!!! ELAPSED TIME: $elapsed s"; exit 1' 1 2 3 15
 
     if [ ! -r "$M2_FILE" ]; then
-        echo "FAILED: Unreadable test file ***"
         nfail=$(expr "$nfail" + 1)
+        printf "FAILED %d: Unreadable test file ***\n"   "$nfail"
         rc=127
         return
     fi
     if [ ! -f "${TESTNAME}.out" ]; then
-        echo "FAILED: ${TESTNAME}.out does not exist ***"
         nfail=$(expr "$nfail" + 1)
+        printf "FAILED %d: %s.out does not exist ***\n" \
+               "$nfail" "$TESTNAME"
         rc=127
         return
     fi
@@ -389,42 +407,44 @@ run_test()
     fi
 
     # Test has failed, so dig into why
+    nfail=$(expr "$nfail" + 1)
     if [ "$hanging" -eq 1 ]; then
-        echo "FAILED ***"
+        printf "FAILED %d ***\n"  "$nfail"
         hanging=0
     fi
-    nfail=$(expr "$nfail" + 1)
     rc=127
     [ "$noted" -eq 0 ] && [ -r "${TESTNAME}.note" ] &&
-        echo " >> Note: $(cat "${TESTNAME}".note)"; noted=1
+        echo " >> Note - $(cat "${TESTNAME}".note)"; noted=1
 
     #
     ##  Check exit code
     #
     if [ "$chk_exit_code" -eq 0 ]; then
-        printf " >> Pass: Exit Code\n"
+        printf " >> Pass - Exit Code\n"
     else
-        printf " >> Fail: Exit Code (%s)\n" "$testfile"
-        echo "    - Expected $(cat "${TESTNAME}".expected_exit) but got $(cat "${TESTNAME}".actual_exit)"
+        printf " >> Fail - Exit Code (%s)\n" "$testfile"
+        printf "    - Expected %s but got %s\n" \
+               "$(describe_exit_code $(cat ${TESTNAME}.expected_exit))" \
+               "$(describe_exit_code $(cat ${TESTNAME}.actual_exit))"
     fi
 
     #
     ##  Check error messages
     #
     if [ "$chk_error_text" -eq 0 ]; then
-        printf " >> Pass: Error Text\n"
+        printf " >> Pass - Error Text\n"
     else
-        printf " >> Fail: Error Text (%s)\n" "$testfile"
+        printf " >> Fail - Error Text (%s)\n" "$testfile"
 
         if [ -f "${TESTNAME}.showdiff" ]; then
-            echo " >> Diff: Expected Errors vs Actual Errors"
+            echo " >> Diff - Expected Errors vs Actual Errors:"
             diff "${diff_opt}" "${TESTNAME}.expected_err" "${TESTNAME}.actual_err" | sed 's/^/\t/'
         else
             linz=$(lines "${TESTNAME}.expected_err")
-            echo "    - Expected Errors ($linz)"
+            echo "    - Expected Errors ($linz):"
             cat_or_nodata "${TESTNAME}.expected_err"
             linz=$(lines "${TESTNAME}.actual_err")
-            echo "    - Actual Errors ($linz)"
+            echo "    - Actual Errors ($linz):"
             cat_or_nodata "${TESTNAME}.actual_err"
         fi
         saw_errors=1
@@ -434,24 +454,24 @@ run_test()
     ##  Check actual output
     #
     if [ "$chk_output_text" -eq 0 ]; then
-        printf " >> Pass: Output Text\n"
+        printf " >> Pass - Output Text\n"
     else
-        printf " >> Fail: Output Text (%s)\n" "$testfile"
+        printf " >> Fail - Output Text (%s)\n" "$testfile"
 
         if [ -f "${TESTNAME}.showdiff" ]; then
-            echo " >> Diff: Expected Output vs Actual Output"
+            echo " >> Diff - Expected Output vs Actual Output:"
             diff "${diff_opt}" "${TESTNAME}.expected_out" "${TESTNAME}.actual_out" | sed 's/^/\t/'
         else
             linz=$(lines "${TESTNAME}.expected_out")
-            echo "    - Expected Output ($linz)"
+            echo "    - Expected Output ($linz):"
             cat_or_nodata "${TESTNAME}.expected_out"
             linz=$(lines "${TESTNAME}.actual_out")
-            echo "    - Actual Output ($linz)"
+            echo "    - Actual Output ($linz):"
             cat_or_nodata "${TESTNAME}.actual_out"
         fi
         if [ "$saw_errors" -eq 0 ] && [ -s "${TESTNAME}.actual_err" ]; then
             linz=$(lines "${TESTNAME}.actual_err")
-            echo "    - Actual/Expected Errors ($linz)"
+            echo "    - Actual/Expected Errors ($linz):"
             cat_or_nodata "${TESTNAME}.actual_err"
         fi
     fi

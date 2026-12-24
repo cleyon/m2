@@ -98,6 +98,8 @@ __m2__::next	Command<System,Immediate>
 __m2__::nextfile	Command<System,Immediate>
 __m2__::ns	Function<System>
 __m2__::nsinclude	Command<System>
+__m2__::nspop	Command<System>
+__m2__::nspush	Command<System>
 __m2__::of	Command<System,Immediate>
 __m2__::ord	Function<System>
 __m2__::otherwise	Command<System,Immediate>
@@ -126,6 +128,7 @@ __m2__::sfiledef	Command<System>
 __m2__::sfiledefine	Command<System>
 __m2__::shell	Command<System,Immediate>
 __m2__::shift	Command<System>
+__m2__::shl	Function<System>
 __m2__::sig	Function<System>
 __m2__::simport	Command<System>
 __m2__::sinclude	Command<System>
@@ -140,6 +143,7 @@ __m2__::split	Command<System>
 __m2__::sprintf	Function<System>
 __m2__::srem	Function<System>
 __m2__::srjust	Function<System>
+__m2__::sshl	Function<System>
 __m2__::strftime	Function<System>
 __m2__::substr	Function<System>
 __m2__::syscmd	Command<System>

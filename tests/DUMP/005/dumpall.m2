@@ -1,2 +1,2 @@
-@namespace __m2__
+@m2ctl ns__m2__
 @dumpall names

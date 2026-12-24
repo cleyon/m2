@@ -1106,6 +1106,20 @@ Ignore remainder of current file and resume processing with the next file.
 Similar to
 .Ic @include
 but the current namespace remains unchanged.
+.It Ic @nspop No "" Bro :void Brc
+Remove the current namespace from
+.Va __NSPATH__
+and restore the previous namespace.
+See also
+.Ic @nspush .
+.It Ic @nspush No "" Bro Ar NAMESPACE Ns No :name! Brc
+Make 
+.Va NAMESPACE
+the current namespace, preserving the current one for later restoration
+with
+.Ic @nspop .
+See also
+.Va __NSPATH__ .
 .It Ic @of No "" Bro Ar TEXT Ns No :rest! Brc
 Begin a new branch of an enclosing
 .Ic @case
@@ -1201,14 +1215,16 @@ If also not defined, the value of
 .Va __PROG__[sh]
 will be used.
 .Va PROG
-should default to a reasonable shell, but might be overridden to
+should be a reasonable shell, but might be overridden to
 run other useful programs such as an alternative shell, an email message
 reader, or
 .Pa /usr/bin/bc .
 It must be a program that functions as a filter (in the Unix sense,
-i.e., reading from standard input and writing to standard output).
+i.e., reading standard input and writing to standard output).
 Standard error is not redirected, so any errors will appear on the terminal.
-See section
+See also
+.Ic @shl@ ,
+and section
 .Sx Patterns
 for further information on
 .Va PATTERN .
@@ -1810,6 +1826,19 @@ Output value of
 not defined) with rot13 text.
 .It Ic @rtrim No "" Bro Ar SYM Ns :name! Brc Ic @
 Remove trailing whitespace.
+.It Ic @shl No "" Bro :void Brc Ic @
+Returns the path to the user's shell, the default
+.Va PROG
+for the
+.Ic @shell
+command.
+Variant
+.Ic @sshl@
+returns the system shell, used by
+.Ic @esyscmd ,
+.Ic @execpath@ ,
+.Ic @glob ,
+.Em "et al" .
 .It Ic @sig No "" Bro Ar NAME Ns No :name! Brc Ic @
 Output the signature for command or function
 .Va NAME .

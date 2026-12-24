@@ -4,7 +4,7 @@
 #*********************************************************** -*- mode: Awk -*-
 #
 #  File:        m2
-#  Time-stamp:  <2026-12-11 14:05:54 cleyon>
+#  Time-stamp:  <2026-12-24 11:32:44 cleyon>
 #  Author:      Christopher Leyon <cleyon@gmail.com>
 #  Created:     <2020-10-22 09:32:23 cleyon>
 #
@@ -43,7 +43,7 @@
 #*****************************************************************************
 
 BEGIN {
-    M2_VERSION = "6.4.1"
+    M2_VERSION = "6.4.2"
 
     # Specify a shell for m2 to use for running utility programs.
     # It is expected to be compatible with Bourne shell syntax:
@@ -110,17 +110,24 @@ BEGIN {
     UNKNOWN = ERROR  = -1;              STDERR   = "/dev/stderr"
     EMPTY   = NOKEY  = "";              DEV_NULL = "/dev/null"
     ROOT_LEVEL       =  0;              DEV_TTY  = "/dev/tty"
-    M2_NS            = "m2";            M2_SYSNS = "__m2__"
-    M2_SIG_END       = ":__end__";      M2_ENVNS = "ENV"
 
     # Exit codes
     EX_OK            =  0
     EX_M2_ERROR      =  1       # internal error()
     EX_USER_REQUEST  =  2       # m2 @error command
-    EX_DATAERR       = 65       # @expr@ math error (e.g., divide by 0)
+    EX_DATAERR       = 65       # @expr@ math error (e.g., divide by zero)
     EX_NOINPUT       = 66       # failure to process any files
     EX_SOFTWARE      = 70       # panic()
-    EX_NOPERM        = 77       # security violation
+    EX_NOPERM        = 77       # security_violation()
+
+    # Namespaces
+    M2_AWKNS         = "awk"    # not the droids you're looking for
+    M2_CHRNS         = "char"
+    M2_ENVNS         = "ENV"
+    M2_NS            = "m2"
+    M2_NSNS          = "__ns__"
+    M2_PWNS          = "__pw__"
+    M2_SYSNS         = "__m2__"
 
     #   Master char list:  doc/char-list.org
 
@@ -225,6 +232,66 @@ BEGIN {
                NFN_TAG   = SFN_LEVEL = 4
                            SFN_TAG   = 5
 
+    # Tags
+    TAG_AGGBLK = "agg_block"
+    TAG_ATMODE = "atmode"
+    TAG_BDYBLK = "body_block"
+    TAG_BVALID = "blkvalid"
+    TAG_CODE   = "code"
+    TAG_COUNT  = "count"
+    TAG_DEFARG = "deferred_arg"
+    TAG_DEFPRG = "deferred_prog"
+    TAG_DEPTH  = "depth"
+    TAG_DSTBLK = "dstblk"
+    TAG_ENSBLK = "ensure_block"
+    TAG_EVOPEN = "ever_opened"
+    TAG_FILNAM = "filename"
+    TAG_LINE   = "line"
+    TAG_NPARAM = "nparam"
+    TAG_NS     = "ns"
+    TAG_OBUF   = "old.buffer"
+    TAG_OFBLK  = "of_block"
+    TAG_OFFSET = "offset"
+    TAG_OFILE  = "old.file"
+    TAG_OFUUID = "old.file_uuid"
+    TAG_ONS    = "old.ns"
+    TAG_OOBTRM = "oob_terminator"
+    TAG_OPENP  = "open"
+    TAG_PCODE  = "pcode"
+    TAG_PDEFV  = "pdefvalue"
+    TAG_PHASEQ = "haseq"
+    TAG_PNAME  = "pname"
+    TAG_POPT   = "optional"
+    TAG_PREBLK = "preamble_block"
+    TAG_PTAG   = "tag"
+    TAG_RDPTR  = "read_pointer"
+    TAG_REFCNT = "refcnt"
+    TAG_SEQFMT = "fmt"
+    TAG_SEQINC = "incr"
+    TAG_SEQINI = "init"
+    TAG_SEQVAL = "seqval"
+    TAG_SIGBLK = "sig_block"
+    TAG_SLTYPE = "slot_type"
+    TAG_SLVAL  = "slot_value"
+    TAG_SRCLIN = "src.line"
+    TAG_SYMVAL = "symval"
+    TAG_TRMN8R = "terminator"
+    TAG_TYPE   = "type"
+    TAG_USRBLK = "user_block"
+
+    # Set up critical symbols early
+    namtab[M2_SYSNS, "__DEBUG__",     ROOT_LEVEL, TAG_CODE] = PTYPE_WRITABLE_BOOLEAN
+    namtab[M2_SYSNS, "__EXIT__",      ROOT_LEVEL, TAG_CODE] = PTYPE_READONLY_INTEGER
+    namtab[M2_SYSNS, "__SEC_LEVEL__", ROOT_LEVEL, TAG_CODE] = PTYPE_WRITABLE_INTEGER
+    namtab[M2_SYSNS, "__TRACE__",     ROOT_LEVEL, TAG_CODE] = PTYPE_WRITABLE_BOOLEAN
+    namtab[M2_SYSNS, "__TRACEMODE__", ROOT_LEVEL, TAG_CODE] = PTYPE_READONLY_SYMBOL
+    #
+    symtab[M2_SYSNS, "__DEBUG__",     NOKEY, ROOT_LEVEL, TAG_SYMVAL] = FALSE
+    symtab[M2_SYSNS, "__EXIT__",      NOKEY, ROOT_LEVEL, TAG_SYMVAL] = EX_OK
+    symtab[M2_SYSNS, "__SEC_LEVEL__", NOKEY, ROOT_LEVEL, TAG_SYMVAL] = __security_level
+    symtab[M2_SYSNS, "__TRACE__",     NOKEY, ROOT_LEVEL, TAG_SYMVAL] = FALSE
+    symtab[M2_SYSNS, "__TRACEMODE__", NOKEY, ROOT_LEVEL, TAG_SYMVAL] = TRACE_DEFAULT_SET
+
     # Check for and resolve SEC_SQUASHROOT.  Must get uid manually,
     # since __PROG__ and much else is not defined yet.
     if (__security_level == SEC_SQUASHROOT) {
@@ -241,23 +308,10 @@ BEGIN {
             if (0 + _output != 0)
                 __security_level = SEC_STANDARD
             # May as well define it now that we know it
-            namtab[M2_SYSNS, "__UID__", ROOT_LEVEL, "code"] = PTYPE_READONLY_INTEGER
-            symtab[M2_SYSNS, "__UID__", NOKEY, ROOT_LEVEL, "symval"] = 0 + _output
+            namtab[M2_SYSNS, "__UID__", ROOT_LEVEL, TAG_CODE] = PTYPE_READONLY_INTEGER
+            symtab[M2_SYSNS, "__UID__", NOKEY, ROOT_LEVEL, TAG_SYMVAL] = 0 + _output
         }
     }
-
-    # Set up critical symbols early
-    namtab[M2_SYSNS, "__DEBUG__",     ROOT_LEVEL, "code"] = PTYPE_WRITABLE_BOOLEAN
-    namtab[M2_SYSNS, "__EXIT__",      ROOT_LEVEL, "code"] = PTYPE_READONLY_INTEGER
-    namtab[M2_SYSNS, "__SEC_LEVEL__", ROOT_LEVEL, "code"] = PTYPE_WRITABLE_INTEGER
-    namtab[M2_SYSNS, "__TRACE__",     ROOT_LEVEL, "code"] = PTYPE_WRITABLE_BOOLEAN
-    namtab[M2_SYSNS, "__TRACEMODE__", ROOT_LEVEL, "code"] = PTYPE_READONLY_SYMBOL
-    #
-    symtab[M2_SYSNS, "__DEBUG__",     NOKEY, ROOT_LEVEL, "symval"] = FALSE
-    symtab[M2_SYSNS, "__EXIT__",      NOKEY, ROOT_LEVEL, "symval"] = EX_OK
-    symtab[M2_SYSNS, "__SEC_LEVEL__", NOKEY, ROOT_LEVEL, "symval"] = __security_level
-    symtab[M2_SYSNS, "__TRACE__",     NOKEY, ROOT_LEVEL, "symval"] = FALSE
-    symtab[M2_SYSNS, "__TRACEMODE__", NOKEY, ROOT_LEVEL, "symval"] = TRACE_DEFAULT_SET
 }
 
 
@@ -973,9 +1027,9 @@ function LINE()
 
 function ME()
 {
-    if (stk_empty_p(__me_stack))
+    if (stk__empty_p(__me_stack))
         panic("(ME) Empty __me_stack")
-    return stk_top(__me_stack)
+    return stk__top(__me_stack)
 }
 
 
@@ -989,7 +1043,7 @@ function strictp(ssys)
 {
     if (ssys == EMPTY)
         panic("(strictp) ssys must not be empty")
-    if (! ((M2_SYSNS, "__STRICT__", ssys, ROOT_LEVEL, "symval") in symtab))
+    if (! ((M2_SYSNS, "__STRICT__", ssys, ROOT_LEVEL, TAG_SYMVAL) in symtab))
         panic("(strictp) __STRICT__[" ssys "] not defined !?")
     return sys__read("__STRICT__", ssys) != FALSE
 }
@@ -1056,14 +1110,14 @@ function safe_shell()
 # are not processed for macros, so the default mode in this case is literal.
 function ATMODE(    src_block)
 {
-    if (stk_empty_p(__source_stack))
+    if (stk__empty_p(__source_stack))
         return MODE_AT_LITERAL
-    src_block = stk_top(__source_stack)
+    src_block = stk__top(__source_stack)
     dbg__print_block("ship_out", 7, src_block, "(ATMODE) src_block [top of __source_stack]")
-    if (! ((src_block, 0, "atmode") in blktab)) {
+    if (! ((src_block, 0, TAG_ATMODE) in blktab)) {
         panic("(ATMODE) Top block " src_block " does not have 'atmode'")
     }
-    return blktab[src_block, 0, "atmode"]
+    return blktab[src_block, 0, TAG_ATMODE]
 }
 
 
@@ -1072,15 +1126,15 @@ function ATMODE(    src_block)
 # gets popped at the end of main().
 function DSTBLK(    top_block)
 {
-    if (stk_empty_p(__parse_stack))
+    if (stk__empty_p(__parse_stack))
         panic("(DSTBLK) Parse stack is empty")
-    top_block = stk_top(__parse_stack)
+    top_block = stk__top(__parse_stack)
     dbg__print_block("ship_out", 7, top_block, "(DSTBLK) top_block [top of __parse_stack]")
-    if (! ((top_block, 0, "dstblk") in blktab)) {
+    if (! ((top_block, 0, TAG_DSTBLK) in blktab)) {
         #panic("(DSTBLK) Top block " top_block " does not have 'dstblk'")
         return TERMINAL
     }
-    return blktab[top_block, 0, "dstblk"] + 0
+    return blktab[top_block, 0, TAG_DSTBLK] + 0
 }
 
 
@@ -1137,24 +1191,24 @@ function lower_level()
 function check_parse_stack(expected_block_type,
                             btop)
 {
-    if (stk_empty_p(__parse_stack)) {
+    if (stk__empty_p(__parse_stack)) {
         msg__add("Empty parse stack")
         return ERR_PARSE_STACK
     }
 
-    btop = stk_top(__parse_stack)
+    btop = stk__top(__parse_stack)
     if (blk_type(btop) != expected_block_type) {
         msg__add(sprintf("Expected %s but found %s",
                         ppf__1flag(expected_block_type), ppf__1flag(blk_type(btop))))
         return ERR_PARSE_MISMATCH
     }
 
-    # We have to subtract 1 because the original "depth" was stored
+    # We have to subtract 1 because the original TAG_DEPTH was stored
     # before the block was pushed onto the __parse_stack; and at this
     # point it hasn't been popped yet...
-    if (blktab[btop, 0, "depth"] != stk_depth(__parse_stack) - 1) {
+    if (blktab[btop, 0, TAG_DEPTH] != stk__depth(__parse_stack) - 1) {
         msg__add(sprintf("Bad depth; expected %d but found %d",
-                         stk_depth(__parse_stack) - 1, blktab[btop, 0, "depth"]))
+                         stk__depth(__parse_stack) - 1, blktab[btop, 0, TAG_DEPTH]))
         return ERR_PARSE_DEPTH
     }
 
@@ -1188,9 +1242,9 @@ function run_hook(hook_event,
 
     hook_func = "__" hook_event "_hook"
     info__create_from_text(hook_func, info)
-    if (info__get(info, "type") != TYPE_USER ||
+    if (info__type(info) != TYPE_USER ||
         info__get(info, "defined") == FALSE  ||
-        (user_block = info__get(info, "user_block") <= 0))
+        (user_block = info__get(info, TAG_USRBLK) <= 0))
     {
         dbg__print("hook", 5, "(run_hook) Hook " hook_func " does not exist")
         return
@@ -1527,9 +1581,9 @@ function readline(    retval, i, s, done, topsrc, trim_ws, toptype,
     dbg__print("io", 6, "(readline) START")
     s = EMPTY
     done = trim_ws = FALSE
-    if (stk_empty_p(__source_stack))
+    if (stk__empty_p(__source_stack))
         panic("(readline) Source stack is empty")
-    topsrc = stk_top(__source_stack)
+    topsrc = stk__top(__source_stack)
     toptype = blk_type(topsrc)
     #print_stderr("(readline) toptype=" ppf__1flag(toptype))
 
@@ -1557,8 +1611,8 @@ function readline(    retval, i, s, done, topsrc, trim_ws, toptype,
     if (toptype == BLK_AGG) {
         #print_stderr("(readline) GOOD toptype=" ppf__1flag(toptype))
         dbg__print_block("io", 7, topsrc)
-        count = blktab[topsrc, 0, "count"]
-        rp    = blktab[topsrc, 0, "read_pointer"]
+        count = blktab[topsrc, 0, TAG_COUNT]
+        rp    = blktab[topsrc, 0, TAG_RDPTR]
         if (rp > count) {       # Should not happen
             trace(TRACE_READLINE, EMPTY, "[Readline AGG] ERROR")
             panic("(readline) [AGG] rp > count")
@@ -1572,7 +1626,7 @@ function readline(    retval, i, s, done, topsrc, trim_ws, toptype,
         }
 
         # rp < count, so increment rp & get ready to populate
-        rp = ++blktab[topsrc, 0, "read_pointer"]
+        rp = ++blktab[topsrc, 0, TAG_RDPTR]
         if (blk_ll_slot_type(topsrc, rp) != OBJ_TEXT &&
             blk_ll_slot_type(topsrc, rp) != OBJ_LITERAL)
             panic(sprintf("(readline) [AGG] Block # %d slot %d is not OBJ_{TEXT,LITERAL}", topsrc, rp))
@@ -1600,7 +1654,7 @@ function readline(    retval, i, s, done, topsrc, trim_ws, toptype,
             }
 
         } else {
-            dbg__print("io", 8, "(readline) source_stack count = " stk_depth(__source_stack))
+            dbg__print("io", 8, "(readline) source_stack count = " stk__depth(__source_stack))
             dbg__print_block("io", 7, topsrc, "(readline) About to call getline < FILE()...")
             retval = getline < FILE()
             dbg__print("io", 7, "(readline) retval=" retval)
@@ -1702,7 +1756,7 @@ function read_lines_until(regexp, dstblk, caller,
 BEGIN {
     TOK_SPACE = " "
 
-    namtab[M2_SYSNS, "__DBG__", ROOT_LEVEL, "code"] = TYPE_ARRAY FLAG_SYSTEM
+    namtab[M2_SYSNS, "__DBG__", ROOT_LEVEL, TAG_CODE] = TYPE_ARRAY FLAG_SYSTEM
     split("args block bool braces case cmd del divert dosubs dump expr for " \
           "gate hook if io level nam ns parse qual read seq ship_out sig stk " \
           "sym trace while xeq zig",  _dbg_sys_array, TOK_SPACE)
@@ -1764,7 +1818,7 @@ function enable_debugging(  lev)
         lev = 1
     if (!integerp(lev))
         panic(sprintf("(enable_debugging) Debug level '%s' is not an integer", lev))
-    symtab[M2_SYSNS, "__DEBUG__", NOKEY, ROOT_LEVEL, "symval"] = lev+0
+    symtab[M2_SYSNS, "__DEBUG__", NOKEY, ROOT_LEVEL, TAG_SYMVAL] = lev+0
 }
 
 
@@ -1864,7 +1918,7 @@ function dbg__print_block(dsys, lev, blknum, description,
         return
 ##    blknum = blknum+0
     print_debugfile("m2debug|(dbg__print_block) blknum = " blknum)
-    if (! ((blknum, 0, "type") in blktab))
+    if (! ((blknum, 0, TAG_TYPE) in blktab))
         panic("(dbg__print_block) No 'type' field for block " blknum)
     block_type = blk_type(blknum)
     # print_debugfile("m2debug|(dbg__print_block) block_type = " block_type)
@@ -1872,8 +1926,8 @@ function dbg__print_block(dsys, lev, blknum, description,
 
     print_debugfile(sprintf("m2debug|Block # %d, Type=%s\n\"%s\"", blknum, blk_label, description))
     print_debugfile(ppf__BLK(blknum))
-    if (((blknum, 0, "body_block") in blktab)) {
-        body_block = blktab[blknum, 0, "body_block"]
+    if (((blknum, 0, TAG_BDYBLK) in blktab)) {
+        body_block = blktab[blknum, 0, TAG_BDYBLK]
         print_debugfile(sprintf("m2debug|Block # %d, %s", body_block, blk_label, "body_ block from above"))
         print_debugfile(ppf__BLK(body_block))
     }
@@ -1978,13 +2032,13 @@ function info__gate(opcode,      # OP_xxx operation
         # the error message alone.  It's probably a scan error.
         return info__gate_resolve(FALSE, caller, info, assert_true_or_exit, info__get(info, "errtext"))
 
-    if (info__get(info, "lexvalid") != TRUE ||
+    if (info__get(info, "lex_valid") != TRUE ||
         info__get(info, "level") == ERR_SCAN_INVALID_NAME ||
         oplevel == ERR_SCAN_INVALID_NAME)
         return info__gate_resolve(FALSE, caller, info, assert_true_or_exit,
                                   sprintf("Name '%s' not valid [%d]",
                                           info__get(info, "urtext"),
-                                          info__get(info, "lexvalid")))
+                                          info__get(info, "lex_valid")))
 
     if (optype == PTYPE_ANY || optype == PTYPE_UNDEF)
         return info__gate_resolve(FALSE, caller, info, assert_true_or_exit,
@@ -2012,8 +2066,8 @@ function info__gate_1part(opcode, optype, info, opns, oplevel, caller, assert_tr
     retval = FALSE
     icode  = info__get(info, "code")
     ilevel = info__get(info, "level")
-    itype  = info__get(info, "type")
-    ins    = info__get(info, "ns")
+    itype  = info__type(info)
+    ins    = info__get(info, TAG_NS)
 
     do {
         #print_stderr("start 1part")
@@ -2094,7 +2148,7 @@ function info__gate_1part(opcode, optype, info, opns, oplevel, caller, assert_tr
         } else if (opcode == OP_READ) {
             #print_stderr("1 part read, optype=" optype)
             # Name must always be found for a read to be successful
-            if (ilevel == NAME_NOT_FOUND || info__get(info, "type") == TYPE_SYMBOL &&
+            if (ilevel == NAME_NOT_FOUND || info__type(info) == TYPE_SYMBOL &&
                                             !info__get(info, "defined"))
                 return info__gate_resolve(FALSE, caller, info, assert_true_or_exit,
                                           sprintf("Name '%s' not defined%s", iname,
@@ -2133,7 +2187,7 @@ function info__gate_1part(opcode, optype, info, opns, oplevel, caller, assert_tr
 
         } else if (opcode == OP_UPDATE) {
             #print_stderr("op_update, optype=" optype)
-            if (ilevel == NAME_NOT_FOUND || info__get(info, "type") == TYPE_SYMBOL &&
+            if (ilevel == NAME_NOT_FOUND || info__type(info) == TYPE_SYMBOL &&
                                             !info__get(info, "defined"))
                 return info__gate_resolve(FALSE, caller, info, assert_true_or_exit,
                                           sprintf("Name '%s' not defined%s", iname,
@@ -2204,7 +2258,7 @@ function info__gate_2parts(opcode, optype, info, opns, oplevel, caller, assert_t
                                       sprintf("Name '%s' has not been declared", iname))
 
         # So it *was* found at some level - get its type
-        itype = info__get(info, "type")
+        itype = info__type(info)
         #if (itype != TYPE_ARRAY && itype != TYPE_LIST)
         if (! info__satisfies_type(info, optype))
             return info__gate_resolve(FALSE, caller, info, assert_true_or_exit,
@@ -2216,7 +2270,7 @@ function info__gate_2parts(opcode, optype, info, opns, oplevel, caller, assert_t
 
     retval = FALSE
     icode = info__get(info, "code")
-    itype = info__get(info, "type")
+    itype = info__type(info)
 
     do {
         if (opcode == OP_CREATE) {
@@ -2323,7 +2377,7 @@ function info__satisfies_type(info, type_target,
 {
     if (type_target == PTYPE_ANY)
         return TRUE
-    itype = info__get(info, "type")
+    itype = info__type(info)
     base_types = __base_type[type_target]
 
     if (itype == PTYPE_UNDEF || type_target == PTYPE_UNDEF)
@@ -2375,9 +2429,9 @@ function info__gate_resolve(retval, caller, info, assert_true_or_exit, errtext)
 #*****************************************************************************
 function grp__deref_info(info, caller)
 {
-    if (info__get(info, "type") == TYPE_ARRAY)
+    if (info__type(info) == TYPE_ARRAY)
         return arr__fetch_info(info, caller)
-    else if (info__get(info, "type") == TYPE_LIST)
+    else if (info__type(info) == TYPE_LIST)
         return lis__fetch_info(info, caller)
     else
         panic("(grp__deref_info) Bad info")
@@ -2387,12 +2441,12 @@ function grp__deref_info(info, caller)
 function arr__fetch_info(info,
                          type, iname, ikey, ilevel, ins, val, code)
 {
-    if ((type = info__get(info, "type")) != TYPE_ARRAY)
+    if ((type = info__type(info)) != TYPE_ARRAY)
         panic("(arr__fetch_info) Info not an Array")
     iname = info__get(info, "name")
     ikey = info__get(info, "key")
     ilevel = info__get(info, "level")
-    ins = info__get(info, "ns")
+    ins = info__get(info, TAG_NS)
     if (! sym_ll_in_ns(ins, iname, ikey, ilevel))
         error("(arr__fetch_info) Not in symtab: NAME='" iname "', KEY='" ikey "'")
     val = sym_ll_read_ns(ins, iname, ikey, ilevel)
@@ -2413,16 +2467,16 @@ function lis__fetch_info(info, caller,
 {
     if (caller == EMPTY)
         panic("(lis__fetch_info) Empty caller!")
-    if ((type = info__get(info, "type")) != TYPE_LIST)
+    if ((type = info__type(info)) != TYPE_LIST)
         panic("(lis__fetch_info) Info not a List")
     if (! integerp(ikey = info__get(info, "key")))
         error(sprintf("%s: Invalid List index '%s'", caller, ikey))
-    ins = info__get(info, "ns")
-    if (! ((ins, iname = info__get(info, "name"), NOKEY, ilevel = info__get(info, "level"), "agg_block") in symtab))
+    ins = info__get(info, TAG_NS)
+    if (! ((ins, iname = info__get(info, "name"), NOKEY, ilevel = info__get(info, "level"), TAG_AGGBLK) in symtab))
         panic(sprintf("(lis__fetch_info) Could not find [%s, '%s','%s',%d,'agg_block'] in symtab",
                       ins, iname, NOKEY, ilevel))
-    agg_block = symtab[ins, iname, NOKEY, ilevel, "agg_block"]
-    count = blktab[agg_block, 0, "count"]+0
+    agg_block = symtab[ins, iname, NOKEY, ilevel, TAG_AGGBLK]
+    count = blktab[agg_block, 0, TAG_COUNT]+0
     if (ikey+0 < 1 || ikey+0 > count)
         if (strictp("key"))
             error(sprintf("%s: Index '%s' out of bounds", caller, ikey))
@@ -2443,29 +2497,29 @@ function lis__clear(ns, lis, level,
                     agg_block, count, offset, i)
 {
     # Clear List
-    if (! ((ns, lis, NOKEY, level, "agg_block") in symtab))
+    if (! ((ns, lis, NOKEY, level, TAG_AGGBLK) in symtab))
         panic(sprintf("(lis__clear) Could not find [%s, '%s','%s',%d,'agg_block'] in symtab",
                       ns, lis, NOKEY, level))
-    agg_block = symtab[ns, lis, NOKEY, level, "agg_block"]
-    count = blktab[agg_block, 0, "count"]+0
+    agg_block = symtab[ns, lis, NOKEY, level, TAG_AGGBLK]
+    count = blktab[agg_block, 0, TAG_COUNT]+0
     if (count > 0) {
-        offset = blktab[agg_block, 0, "offset"] + 0
+        offset = blktab[agg_block, 0, TAG_OFFSET] + 0
         for (i = 1; i <= count; i++) {
-            delete blktab[agg_block, i+offset, "slot_type"]
-            delete blktab[agg_block, i+offset, "slot_value"]
+            delete blktab[agg_block, i+offset, TAG_SLTYPE]
+            delete blktab[agg_block, i+offset, TAG_SLVAL]
         }
-        blktab[agg_block, 0, "count"] = 0
-        blktab[agg_block, 0, "offset"] = 0
+        blktab[agg_block, 0, TAG_COUNT] = 0
+        blktab[agg_block, 0, TAG_OFFSET] = 0
     }
 }
 
 function grp__key_exists_p(info, key,
                            itype, iname, ins, ilevel)
 {
-    itype  = info__get(info, "type")
+    itype  = info__type(info)
     iname  = info__get(info, "name")
     ilevel = info__get(info, "level")
-    ins    = info__get(info, "ns")
+    ins    = info__get(info, TAG_NS)
     if (itype == TYPE_ARRAY)
         return sym_ll_in_ns(ins, iname, key, ilevel)
     else if (itype == TYPE_LIST)
@@ -2479,11 +2533,11 @@ function lis__size(ns, lis, level,
                    agg_block)
 {
     # Size block array
-    if (! ((ns, lis, NOKEY, level, "agg_block") in symtab))
+    if (! ((ns, lis, NOKEY, level, TAG_AGGBLK) in symtab))
         panic(sprintf("(lis__size) Could not find [%s, '%s','%s',%d,'agg_block'] in symtab",
                       ns, lis, NOKEY, level))
-    agg_block = symtab[ns, lis, NOKEY, level, "agg_block"]
-    return blktab[agg_block, 0, "count"] + 0
+    agg_block = symtab[ns, lis, NOKEY, level, TAG_AGGBLK]
+    return blktab[agg_block, 0, TAG_COUNT] + 0
 }
 
 function lis__key_exists_p(ns, lis, key, level)
@@ -2495,30 +2549,30 @@ function lis__key_exists_p(ns, lis, key, level)
 function lis__prepend(ns, name, level, app_val,
                       agg_block)
 {
-    if (! ((ns, name, NOKEY, level, "agg_block") in symtab))
+    if (! ((ns, name, NOKEY, level, TAG_AGGBLK) in symtab))
         panic(sprintf("(lis__prepend) Could not find [%s, '%s','%s',%d,'agg_block'] in symtab",
                       ns, name, NOKEY, level))
-    agg_block = symtab[ns, name, NOKEY, level, "agg_block"]
+    agg_block = symtab[ns, name, NOKEY, level, TAG_AGGBLK]
     blk_prepend(agg_block, OBJ_TEXT, app_val)
 }
 
 function lis__append(ns, name, level, app_val,
                      agg_block)
 {
-    if (! ((ns, name, NOKEY, level, "agg_block") in symtab))
+    if (! ((ns, name, NOKEY, level, TAG_AGGBLK) in symtab))
         panic(sprintf("(lis__append) Could not find [%s, '%s','%s',%d,'agg_block'] in symtab",
                       ns, name, NOKEY, level))
-    agg_block = symtab[ns, name, NOKEY, level, "agg_block"]
+    agg_block = symtab[ns, name, NOKEY, level, TAG_AGGBLK]
     blk_append(agg_block, OBJ_TEXT, app_val)
 }
 
 function lis__remove(ns, name, level, idx,
                      agg_block)
 {
-    if (! ((ns, name, NOKEY, level, "agg_block") in symtab))
+    if (! ((ns, name, NOKEY, level, TAG_AGGBLK) in symtab))
         panic(sprintf("(lis__append) Could not find [%s, '%s','%s',%d,'agg_block'] in symtab",
                       ns, name, NOKEY, level))
-    agg_block = symtab[ns, name, NOKEY, level, "agg_block"]
+    agg_block = symtab[ns, name, NOKEY, level, TAG_AGGBLK]
     blk_remove(agg_block, idx)
 }
 
@@ -2531,11 +2585,11 @@ function lis__assign(ns, name, key, level, new_val,
         error(sprintf("(lis__assign) Invalid List index '%s'", key))
     if (key < 1)
         error(sprintf("(lis_assign) Index '%s' out of bounds", key))
-    if (! ((ns, name, NOKEY, level, "agg_block") in symtab))
+    if (! ((ns, name, NOKEY, level, TAG_AGGBLK) in symtab))
         panic(sprintf("(lis__assign) Could not find [%s, '%s','%s',%d,'agg_block'] in symtab",
                       ns, name, NOKEY, level))
-    agg_block = symtab[ns, name, NOKEY, level, "agg_block"]
-    count = blktab[agg_block, 0, "count"]+0
+    agg_block = symtab[ns, name, NOKEY, level, TAG_AGGBLK]
+    count = blktab[agg_block, 0, TAG_COUNT]+0
     if (key > count+1)
         error(sprintf("(lis_assign) Index '%s' out of bounds", key))
     if (key == count+1)
@@ -2563,7 +2617,7 @@ function arr__size(ns, arr, level,
 function grp__size(info,
                    icode, ilevel, iname, ins, agg_block, count, k, x)
 {
-    if ((ins = info__get(info, "ns")) == EMPTY)
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
         panic("(grp__size) 'ns' must not be empty")
     if ((icode = info__get(info, "code")) == EMPTY)
         panic("(grp__size) 'code' must not be empty")
@@ -2598,30 +2652,30 @@ function blk_new(block_type,
         panic("(blk_new) block_type must not be empty")
     new_blknum = ++__block_cnt
 
-    blktab[new_blknum, 0, "depth"] = stk_depth(__parse_stack)
-    blktab[new_blknum, 0, "type"] = block_type
-    blktab[new_blknum, 0, "refcnt"] = 1
+    blktab[new_blknum, 0, TAG_DEPTH] = stk__depth(__parse_stack)
+    blktab[new_blknum, 0, TAG_TYPE] = block_type
+    blktab[new_blknum, 0, TAG_REFCNT] = 1
 
     if (block_type == BLK_AGG) {
-        blktab[new_blknum, 0, "count"] = 0
-        blktab[new_blknum, 0, "offset"] = 0
-        blktab[new_blknum, 0, "line"]  = LINE()
-        blktab[new_blknum, 0, "read_pointer"] = 0
-        blktab[new_blknum, 0, "terminator"] = ""
-        blktab[new_blknum, 0, "oob_terminator"] = "EOF"
+        blktab[new_blknum, 0, TAG_COUNT] = 0
+        blktab[new_blknum, 0, TAG_OFFSET] = 0
+        blktab[new_blknum, 0, TAG_LINE]  = LINE()
+        blktab[new_blknum, 0, TAG_RDPTR] = 0
+        blktab[new_blknum, 0, TAG_TRMN8R] = EMPTY
+        blktab[new_blknum, 0, TAG_OOBTRM] = "EOF"
     } else if (block_type == BLK_CASE) {
-        blktab[new_blknum, 0, "terminator"] = "^@__m2__::(endcase|esac)$"
-        blktab[new_blknum, 0, "line"]  = LINE()
+        blktab[new_blknum, 0, TAG_TRMN8R] = "^@__m2__::(endcase|esac)$"
+        blktab[new_blknum, 0, TAG_LINE]  = LINE()
     } else if (block_type == BLK_FILE) {
-        blktab[new_blknum, 0, "open"] = FALSE
-        blktab[new_blknum, 0, "ever_opened"] = FALSE
-        blktab[new_blknum, 0, "terminator"] = ""
-        blktab[new_blknum, 0, "oob_terminator"] = "EOF"
+        blktab[new_blknum, 0, TAG_OPENP] = FALSE
+        blktab[new_blknum, 0, TAG_EVOPEN] = FALSE
+        blktab[new_blknum, 0, TAG_TRMN8R] = EMPTY
+        blktab[new_blknum, 0, TAG_OOBTRM] = "EOF"
     } else if (block_type == BLK_FOR) {
         # [0, "array_type"]     *       either @for or @foreach
-        # [0, "blkvalid"]       *
-        # [0, "body_block"]     *
-        # [0, "dstblk"]         *
+        # [0, TAG_BVALID]       *
+        # [0, TAG_BDYBLK]     *
+        # [0, TAG_DSTBLK]         *
         # [0, "level"]          @foreach
         # [0, "array_name]      @foreach
         # [0, "loop_end"]       @for
@@ -2629,34 +2683,34 @@ function blk_new(block_type,
         # [0, "loop_start"]     @for
         # [0, "loop_type"]      *       @for, @foreach, @irp, @irpc
         # [0, "loop_var"]       *
-        blktab[new_blknum, 0, "terminator"] = "^@__m2__::next$"
+        blktab[new_blknum, 0, TAG_TRMN8R] = "^@__m2__::next$"
     } else if (block_type == BLK_IF) {
         blktab[new_blknum, 0, "seen_else"]  = FALSE
-        blktab[new_blknum, 0, "terminator"] = "^@__m2__::(endif|fi)$"
-        blktab[new_blknum, 0, "blkvalid"]   = FALSE
+        blktab[new_blknum, 0, TAG_TRMN8R] = "^@__m2__::(endif|fi)$"
+        blktab[new_blknum, 0, TAG_BVALID]   = FALSE
         blktab[new_blknum, 0, "nbranch"]    = 0
     } else if (block_type == BLK_INVOC) {
-        blktab[new_blknum, 0, "line"]  = LINE()
+        blktab[new_blknum, 0, TAG_LINE]  = LINE()
     } else if (block_type == BLK_LONGDEF) {
-        blktab[new_blknum, 0, "terminator"] = "^@__m2__::endlong(def)?$"
+        blktab[new_blknum, 0, TAG_TRMN8R] = "^@__m2__::endlong(def)?$"
     } else if (block_type == BLK_SIGNATURE) {
         blktab[new_blknum, 0, "nsig"] = 0
     } else if (block_type == BLK_STRING) {
-        blktab[new_blknum, 0, "terminator"] = ""
-        blktab[new_blknum, 0, "oob_terminator"] = "EOF"
+        blktab[new_blknum, 0, TAG_TRMN8R] = EMPTY
+        blktab[new_blknum, 0, TAG_OOBTRM] = "EOF"
     } else if (block_type == BLK_TERMINAL) {
-        blktab[new_blknum, 0, "dstblk"] = TERMINAL
-        blktab[new_blknum, 0, "terminator"] = ""
+        blktab[new_blknum, 0, TAG_DSTBLK] = TERMINAL
+        blktab[new_blknum, 0, TAG_TRMN8R] = EMPTY
     } else if (block_type == BLK_USER) {
-        # [0, "blkvalid"]
-        # [0, "body_block"]
-        # [0, "dstblk"]
+        # [0, TAG_BVALID]
+        # [0, TAG_BDYBLK]
+        # [0, TAG_DSTBLK]
         # [0, "name"]
         # [0, "nparam"]
         # [N, "name"]
-        blktab[new_blknum, 0, "terminator"] = "^@__m2__::endcmd$"
+        blktab[new_blknum, 0, TAG_TRMN8R] = "^@__m2__::endcmd$"
     } else if (block_type == BLK_WHILE) {
-        blktab[new_blknum, 0, "terminator"] = "^@__m2__::(endwhile|wend)$"
+        blktab[new_blknum, 0, TAG_TRMN8R] = "^@__m2__::(endwhile|wend)$"
     } else
         panic("(blk_new) Uncaught block_type '" ppf__1flag(block_type) "'")
 
@@ -2674,8 +2728,8 @@ function blk_walk_delete(blknum, seen_blk,
 {
     if (blknum == 0)
         return
-    if (--blktab[blknum, 0, "refcnt"] > 0)
-        warn("(blk_walk_delete) Block " blknum " has refcnt " blktab[blknum, 0, "refcnt"] ", continuing...")
+    if (--blktab[blknum, 0, TAG_REFCNT] > 0)
+        warn("(blk_walk_delete) Block " blknum " has refcnt " blktab[blknum, 0, TAG_REFCNT] ", continuing...")
 
     block_type = blk_type(blknum)
     if      (block_type == BLK_AGG)       blk_walk_AGG(      OP_DELETE, blknum, seen_blk, 0)
@@ -2699,10 +2753,10 @@ function blk_walk_delete(blknum, seen_blk,
     trace(TRACE_BLOCKS, EMPTY, msg)
     dbg__print("ship_out", 2, "(blk_walk_delete) " msg)
 
-    delete blktab[blknum, 0, "depth"]
-    delete blktab[blknum, 0, "refcnt"]
-    delete blktab[blknum, 0, "terminator"]
-    delete blktab[blknum, 0, "type"]
+    delete blktab[blknum, 0, TAG_DEPTH]
+    delete blktab[blknum, 0, TAG_REFCNT]
+    delete blktab[blknum, 0, TAG_TRMN8R]
+    delete blktab[blknum, 0, TAG_TYPE]
 
     seen_blk[blknum] = TRUE
     blk_lint(blknum)
@@ -2713,11 +2767,11 @@ function blk_master_delete(blknum,
     block_type = blk_type(blknum)
 
     if (block_type == BLK_FILE &&
-        blktab[blknum, 0, "open"] == TRUE) {
+        blktab[blknum, 0, TAG_OPENP] == TRUE) {
         warn("(blk_master_delete) Refusing to delete open BLK_FILE " blknum)
         return
     }
-    if (--blktab[blknum, 0, "refcnt"] > 0) {
+    if (--blktab[blknum, 0, TAG_REFCNT] > 0) {
         # Don't touch if someone else is still holding ref
         warn("(blk_master_delete) Refusing to delete blk " blknum " refcnt > 0")
         return
@@ -2753,13 +2807,13 @@ function blk_lint(blknum,
 function blk_type(blknum,
                   bt)
 {
-    if (! ((blknum, 0, "type") in blktab)) {
+    if (! ((blknum, 0, TAG_TYPE) in blktab)) {
         if (sys__read("__LENIENT__", NOKEY) <= 0)
             panic("(blk_type) Block # " blknum " has no type!")
         warn("(blk_type) Block # " blknum " has no type => UNDEF")
         return PTYPE_UNDEF
     }
-    bt = blktab[blknum, 0, "type"]
+    bt = blktab[blknum, 0, TAG_TYPE]
     #print_stderr(sprintf("BLK_TYPE:bt=%s, label=%s", bt, ppf__1flag(bt)))
     if (index(VALID_BLOCK_TYPES, bt) == NOT_FOUND)
         panic("(blk_type) Block # " blknum " has invalid block type '" bt "'")
@@ -2770,9 +2824,9 @@ function blk_type(blknum,
 function blk_ll_slot_type(blknum, slot,
                           offset)
 {
-    offset = blktab[blknum, 0, "offset"]+0
-    if ((blknum, slot+offset, "slot_type") in blktab)
-        return blktab[blknum, slot+offset, "slot_type"]
+    offset = blktab[blknum, 0, TAG_OFFSET]+0
+    if ((blknum, slot+offset, TAG_SLTYPE) in blktab)
+        return blktab[blknum, slot+offset, TAG_SLTYPE]
     panic("(blk_ll_slot_type) Not found: blknum=" blknum ", slot=" slot)
 }
 
@@ -2780,9 +2834,9 @@ function blk_ll_slot_type(blknum, slot,
 function blk_ll_slot_value(blknum, slot,
                            offset)
 {
-    offset = blktab[blknum, 0, "offset"]+0
-    if ((blknum, slot+offset, "slot_value") in blktab)
-        return blktab[blknum, slot+offset, "slot_value"]
+    offset = blktab[blknum, 0, TAG_OFFSET]+0
+    if ((blknum, slot+offset, TAG_SLVAL) in blktab)
+        return blktab[blknum, slot+offset, TAG_SLVAL]
     panic("(blk_ll_slot_value) Not found: blknum=" blknum ", slot=" slot)
 }
 
@@ -2790,11 +2844,11 @@ function blk_ll_slot_value(blknum, slot,
 function blk_ll_write(blknum, slot, type, new_val,
                       offset)
 {
-    offset = blktab[blknum, 0, "offset"]+0
+    offset = blktab[blknum, 0, TAG_OFFSET]+0
     # print_stderr(sprintf("(blk_ll_write) blktab[%d, %d],offset=%d; slot_type=%s, slot_value=%s",
     #                      blknum, slot, offset, type, new_val))
-    blktab[blknum, slot+offset, "slot_type"]  = type
-    blktab[blknum, slot+offset, "slot_value"] = new_val
+    blktab[blknum, slot+offset, TAG_SLTYPE]  = type
+    blktab[blknum, slot+offset, TAG_SLVAL] = new_val
     return new_val
 }
 
@@ -2817,8 +2871,8 @@ function blk_prepend(blknum, slot_type, value,
               sprintf("(blk_prepend) blknum=%d, slot=%d, offset=%d, slot_type=%s, value='%s'",
                       blknum, slot, offset, ppf__1flag(slot_type), value))
     blk_ll_write(blknum, slot, slot_type, value)
-    blktab[blknum, 0, "offset"]--
-    blktab[blknum, 0, "count"]++
+    blktab[blknum, 0, TAG_OFFSET]--
+    blktab[blknum, 0, TAG_COUNT]++
 }
 
 function blk_remove(blknum, idx,
@@ -2830,8 +2884,8 @@ function blk_remove(blknum, idx,
         panic(sprintf("(blk_remove) Block %d has type %s, not AGG",
                       blknum, ppf__1flag(blk_type(blknum))))
 
-    count = blktab[blknum, 0, "count"]
-    offset = blktab[blknum, 0, "offset"]+0
+    count = blktab[blknum, 0, TAG_COUNT]
+    offset = blktab[blknum, 0, TAG_OFFSET]+0
 
     # Start at the index *after* the one we want to delete; then move it
     # downward to the previous index, overwriting that one.  The first
@@ -2839,12 +2893,12 @@ function blk_remove(blknum, idx,
     # rest of the list, moving down successive entries.  When you reach
     # the end, delete the now-defunct last element the decrement the count.
     for (i = idx + offset + 1; i <= count + offset; i++) {
-        blktab[blknum, i - 1, "slot_type"]  = blktab[blknum, i, "slot_type"]
-        blktab[blknum, i - 1, "slot_value"] = blktab[blknum, i, "slot_value"]
+        blktab[blknum, i - 1, TAG_SLTYPE]  = blktab[blknum, i, TAG_SLTYPE]
+        blktab[blknum, i - 1, TAG_SLVAL] = blktab[blknum, i, TAG_SLVAL]
     }
-    delete blktab[blknum, count + offset, "slot_type"]
-    delete blktab[blknum, count + offset, "slot_value"]
-    blktab[blknum, 0, "count"]--
+    delete blktab[blknum, count + offset, TAG_SLTYPE]
+    delete blktab[blknum, count + offset, TAG_SLVAL]
+    blktab[blknum, 0, TAG_COUNT]--
 }
 
 function blk_append(blknum, slot_type, value,
@@ -2860,12 +2914,12 @@ function blk_append(blknum, slot_type, value,
         slot_type != OBJ_LITERAL)
         panic(sprintf("(blk_append) Argument has bad type %s; should be OBJ_{BLKNUM,EVAL,INVOC,LITERAL,TEXT}", ppf__1flag(slot_type)))
 
-    slot = blktab[blknum, 0, "count"] + 1
+    slot = blktab[blknum, 0, TAG_COUNT] + 1
     dbg__print("ship_out", 3,
               sprintf("(blk_append) blknum=%d, slot=%d, offset=%d, slot_type=%s, value='%s'",
                       blknum, slot, offset, ppf__1flag(slot_type), value))
     blk_ll_write(blknum, slot, slot_type, value)
-    blktab[blknum, 0, "count"]++
+    blktab[blknum, 0, TAG_COUNT]++
 }
 
 
@@ -2932,31 +2986,31 @@ function blk_nicer_print_block(blknum, seen_blk, indent,
 function blk_walk_AGG(opcode, blknum, seen_blk, indent,
                       i, count, slot_type, slot_value, offset)
 {
-    count  = blktab[blknum, 0, "count"] + 0
-    offset = blktab[blknum, 0, "offset"] + 0
+    count  = blktab[blknum, 0, TAG_COUNT] + 0
+    offset = blktab[blknum, 0, TAG_OFFSET] + 0
     if (opcode == OP_PRINT)
         print_debugfile(sprintf("%s%2d %s[%d]:",
                                 spaces(3*indent), blknum,
-                                "AGG", count))
+                                ppf__1flag(BLK_AGG), count))
     for (i = 1; i <= count; i++)
         if (opcode == OP_PRINT)
             blk_nicer_print__obj(blknum, i+offset, seen_blk, indent)
         else if (opcode == OP_DELETE) {
-            slot_type  = blktab[blknum, i+offset, "slot_type"]
-            slot_value = blktab[blknum, i+offset, "slot_value"]
+            slot_type  = blktab[blknum, i+offset, TAG_SLTYPE]
+            slot_value = blktab[blknum, i+offset, TAG_SLVAL]
             if (slot_type == OBJ_BLKNUM) {
                 #print_stderr("(blk_walk_AGG) Slot " i " is type AGG, recursively deleting block " slot_value)
                 blk_walk_delete(slot_value, seen_blk) # slot_value is block #
             }
-            delete blktab[blknum, i+offset, "slot_type"]
-            delete blktab[blknum, i+offset, "slot_value"]
+            delete blktab[blknum, i+offset, TAG_SLTYPE]
+            delete blktab[blknum, i+offset, TAG_SLVAL]
         }
     if (opcode == OP_DELETE) {
-        delete blktab[blknum, 0, "count"]
-        delete blktab[blknum, 0, "offset"]
-        delete blktab[blknum, 0, "line"]
-        if ((blknum, 0, "dstblk") in blktab)
-            delete blktab[blknum, 0, "dstblk"]
+        delete blktab[blknum, 0, TAG_COUNT]
+        delete blktab[blknum, 0, TAG_OFFSET]
+        delete blktab[blknum, 0, TAG_LINE]
+        if ((blknum, 0, TAG_DSTBLK) in blktab)
+            delete blktab[blknum, 0, TAG_DSTBLK]
     }
     seen_blk[blknum] = TRUE
 }
@@ -2986,39 +3040,39 @@ function blk_walk_CASE(opcode, blknum, seen_blk, indent,
 {
     if (opcode == OP_DELETE) {
         #print_stderr("OP_DELETE CASE begin:")
-        #print_stderr("Deleting PREAMBLE block " blktab[blknum, 0, "preamble_block"])
-        blk_walk_delete(blktab[blknum, 0, "preamble_block"], seen_blk)
+        #print_stderr("Deleting PREAMBLE block " blktab[blknum, 0, TAG_PREBLK])
+        blk_walk_delete(blktab[blknum, 0, TAG_PREBLK], seen_blk)
 
         # Delete the OF cases
         for (b in blktab) {
             split(b, f, SUBSEP)
-            if (f[BFN_BNUM] == blknum && f[BFN_TAG] == "of_block") {
+            if (f[BFN_BNUM] == blknum && f[BFN_TAG] == TAG_OFBLK) {
                 del_list[f[BFN_BNUM], f[BFN_SLOT]] = TRUE
             }
         }
         for (d in del_list) {
             split(d, f, SUBSEP)
-            #print_stderr("Deleting OF '" f[BFN_SLOT] "' block " blktab[f[BFN_BNUM], f[BFN_SLOT], "of_block"])
-            blk_walk_delete(blktab[f[BFN_BNUM], f[BFN_SLOT], "of_block"], seen_blk)
-            delete blktab[f[BFN_BNUM], f[BFN_SLOT], "of_block"]
+            #print_stderr("Deleting OF '" f[BFN_SLOT] "' block " blktab[f[BFN_BNUM], f[BFN_SLOT], TAG_OFBLK])
+            blk_walk_delete(blktab[f[BFN_BNUM], f[BFN_SLOT], TAG_OFBLK], seen_blk)
+            delete blktab[f[BFN_BNUM], f[BFN_SLOT], TAG_OFBLK]
         }
         if (blktab[blknum, 0, "seen_otherwise"]) {
             #print_stderr("Deleting OTHERWISE block " blktab[blknum, 0, "otherwise_block"])
             blk_walk_delete(blktab[blknum, 0, "otherwise_block"], seen_blk)
         }
         if (blktab[blknum, 0, "seen_ensure"]) {
-            #print_stderr("Deleting ENSURE block " blktab[blknum, 0, "ensure_block"])
-            blk_walk_delete(blktab[blknum, 0, "ensure_block"], seen_blk)
+            #print_stderr("Deleting ENSURE block " blktab[blknum, 0, TAG_ENSBLK])
+            blk_walk_delete(blktab[blknum, 0, TAG_ENSBLK], seen_blk)
         }
 
         delete blktab[blknum, 0, "casevar"]
-        delete blktab[blknum, 0, "dstblk"]
+        delete blktab[blknum, 0, TAG_DSTBLK]
         delete blktab[blknum, 0, "otherwise_block"]
-        delete blktab[blknum, 0, "ensure_block"]
-        delete blktab[blknum, 0, "preamble_block"]
+        delete blktab[blknum, 0, TAG_ENSBLK]
+        delete blktab[blknum, 0, TAG_PREBLK]
         delete blktab[blknum, 0, "seen_otherwise"]
         delete blktab[blknum, 0, "seen_ensure"]
-        delete blktab[blknum, 0, "blkvalid"]
+        delete blktab[blknum, 0, TAG_BVALID]
         #print_stderr("OP_DELETE CASE end : Deleted CASE block " blknum)
     }
     seen_blk[0 + blknum] = 1
@@ -3027,21 +3081,22 @@ function blk_walk_FILE(opcode, blknum, seen_blk, indent)
 {
     if (opcode == OP_PRINT)
         print_debugfile(sprintf("%2d (%1d ref) %s%s %s",
-                                blknum, blktab[blknum, 0, "refcnt"],
+                                blknum, blktab[blknum, 0, TAG_REFCNT],
                                 spaces(3*indent),
-                                "FILE", blktab[blknum, 0, "filename"]))
+                                ppf__1flag(BLK_FILE),
+                                blktab[blknum, 0, TAG_FILNAM]))
     if (opcode == OP_DELETE) {
-        if (blktab[blknum, 0, "ever_opened"]) {
-            delete blktab[blknum, 0, "old.buffer"]
-            delete blktab[blknum, 0, "old.file"]
-            delete blktab[blknum, 0, "old.file_uuid"]
-            delete blktab[blknum, 0, "old.ns"]
+        if (blktab[blknum, 0, TAG_EVOPEN]) {
+            delete blktab[blknum, 0, TAG_OBUF]
+            delete blktab[blknum, 0, TAG_OFILE]
+            delete blktab[blknum, 0, TAG_OFUUID]
+            delete blktab[blknum, 0, TAG_ONS]
         }
-        delete blktab[blknum, 0, "atmode"]
-        delete blktab[blknum, 0, "ever_opened"]
-        delete blktab[blknum, 0, "filename"]
-        delete blktab[blknum, 0, "oob_terminator"]
-        delete blktab[blknum, 0, "open"]
+        delete blktab[blknum, 0, TAG_ATMODE]
+        delete blktab[blknum, 0, TAG_EVOPEN]
+        delete blktab[blknum, 0, TAG_FILNAM]
+        delete blktab[blknum, 0, TAG_OOBTRM]
+        delete blktab[blknum, 0, TAG_OPENP]
     }
     seen_blk[blknum] = TRUE
 }
@@ -3051,7 +3106,7 @@ function blk_walk_FOR(opcode, blknum, seen_blk, indent,
 {
     if (opcode == OP_DELETE) {
         #print_stderr("walk_FOR: type=" blktab[blknum, 0, "loop_type"])
-        blk_walk_delete(blktab[blknum, 0, "body_block"], seen_blk)
+        blk_walk_delete(blktab[blknum, 0, TAG_BDYBLK], seen_blk)
 
         if (blktab[blknum, 0, "loop_type"] == "@__m2__::for") {
             delete blktab[blknum, 0, "loop_end"]
@@ -3072,12 +3127,12 @@ function blk_walk_FOR(opcode, blknum, seen_blk, indent,
 
         }
 
-        delete blktab[blknum, 0, "body_block"]
-        delete blktab[blknum, 0, "dstblk"]
+        delete blktab[blknum, 0, TAG_BDYBLK]
+        delete blktab[blknum, 0, TAG_DSTBLK]
         delete blktab[blknum, 0, "loop_type"]
         delete blktab[blknum, 0, "loop_type"]
         delete blktab[blknum, 0, "loop_var"]
-        delete blktab[blknum, 0, "blkvalid"]
+        delete blktab[blknum, 0, TAG_BVALID]
     }
     seen_blk[0 + blknum] = 1
 }
@@ -3107,12 +3162,12 @@ function blk_walk_IF(opcode, blknum, seen_blk, indent)
                                 "ENDIF"))
     } else if (opcode == OP_DELETE) {
         delete blktab[blknum, 0, "condition"]
-        delete blktab[blknum, 0, "dstblk"]
+        delete blktab[blknum, 0, TAG_DSTBLK]
         delete blktab[blknum, 0, "false_block"]
         delete blktab[blknum, 0, "inv_cond"]
         delete blktab[blknum, 0, "seen_else"]
         delete blktab[blknum, 0, "true_block"]
-        delete blktab[blknum, 0, "blkvalid"]
+        delete blktab[blknum, 0, TAG_BVALID]
     }
     seen_blk[0 + blknum] = 1
 }
@@ -3121,11 +3176,11 @@ function blk_walk_INVOC(opcode, blknum, seen_blk, indent)
     if (opcode == OP_PRINT) {
         print_debugfile(sprintf("%s%2d %s",
                                 spaces(3*indent), blknum,
-                                "INVOC"))
+                                ppf__1flag(BLK_INVOC)))
     } else if (opcode == OP_DELETE) {
         print_stderr(sprintf("(blk_walk_INVOC) DELETE %s%2d %s",
-                                spaces(3*indent), blknum,
-                                "INVOC"))
+                             spaces(3*indent), blknum,
+                             ppf__1flag(BLK_INVOC)))
 
         #blk_walk_delete(blktab[blknum, 0, "true_block"], seen_blk)
     }
@@ -3133,12 +3188,12 @@ function blk_walk_INVOC(opcode, blknum, seen_blk, indent)
 function blk_walk_LONGDEF(opcode, blknum, seen_blk, indent)
 {
     if (opcode == OP_DELETE) {
-        blk_walk_delete(blktab[blknum, 0, "body_block"], seen_blk)
-        delete blktab[blknum, 0, "body_block"]
-        delete blktab[blknum, 0, "dstblk"]
+        blk_walk_delete(blktab[blknum, 0, TAG_BDYBLK], seen_blk)
+        delete blktab[blknum, 0, TAG_BDYBLK]
+        delete blktab[blknum, 0, TAG_DSTBLK]
         delete blktab[blknum, 0, "name"]
-        delete blktab[blknum, 0, "ns"]
-        delete blktab[blknum, 0, "blkvalid"]
+        delete blktab[blknum, 0, TAG_NS]
+        delete blktab[blknum, 0, TAG_BVALID]
     }
     seen_blk[0 + blknum] = 1
 }
@@ -3148,15 +3203,15 @@ function blk_walk_SIGNATURE(opcode, blknum, seen_blk, indent,
     nsig = blktab[blknum, 0, "nsig"]
     if (opcode == OP_DELETE) {
         for (i = 1; i <= nsig; i++) {
-            delete blktab[blknum, i, "tag"]
-            delete blktab[blknum, i, "pcode"]
-            delete blktab[blknum, i, "optional"]
-            delete blktab[blknum, i, "haseq"]
-            delete blktab[blknum, i, "defvalue"]
+            delete blktab[blknum, i, TAG_PTAG]
+            delete blktab[blknum, i, TAG_PCODE]
+            delete blktab[blknum, i, TAG_POPT]
+            delete blktab[blknum, i, TAG_PHASEQ]
+            delete blktab[blknum, i, TAG_PDEFV]
         }
-        delete blktab[blknum, nsig+1, "tag"]
+        delete blktab[blknum, nsig+1, TAG_PTAG]
         delete blktab[blknum, 0, "nsig"]
-        delete blktab[blknum, 0, "blkvalid"]
+        delete blktab[blknum, 0, TAG_BVALID]
     }
     if (opcode == OP_PRINT) {
         print_debugfile(sprintf("%s%2d %s[%d]:",
@@ -3168,7 +3223,7 @@ function blk_walk_SIGNATURE(opcode, blknum, seen_blk, indent,
 function blk_walk_STRING(opcode, blknum, seen_blk, indent)
 {
     if (opcode == OP_DELETE) {
-        delete blktab[blknum, 0, "oob_terminator"]
+        delete blktab[blknum, 0, TAG_OOBTRM]
     }
     seen_blk[0 + blknum] = 1
 }
@@ -3179,7 +3234,7 @@ function blk_walk_TERMINAL(opcode, blknum, seen_blk, indent)
                                 spaces(3*indent), blknum,
                                 "TERMINAL"))
     } else if (opcode == OP_DELETE) {
-        delete blktab[blknum, 0, "dstblk"]
+        delete blktab[blknum, 0, TAG_DSTBLK]
     }
     seen_blk[0 + blknum] = 1
 }
@@ -3187,17 +3242,17 @@ function blk_walk_USER(opcode, blknum, seen_blk, indent,
                        i)
 {
     if (opcode == OP_DELETE) {
-        # print_stderr("(blk_walk_USER) Recursively deleting body_block " blktab[blknum, 0, "body_block"])
-        blk_walk_delete(blktab[blknum, 0, "body_block"], seen_blk)
+        # print_stderr("(blk_walk_USER) Recursively deleting body_block " blktab[blknum, 0, TAG_BDYBLK])
+        blk_walk_delete(blktab[blknum, 0, TAG_BDYBLK], seen_blk)
 
-        for (i = 1; i <= blktab[blknum, 0, "nparam"]; i++)
-            delete blktab[blknum, i, "pname"]
-        delete blktab[blknum, 0, "body_block"]
-        delete blktab[blknum, 0, "dstblk"]
+        for (i = 1; i <= blktab[blknum, 0, TAG_NPARAM]; i++)
+            delete blktab[blknum, i, TAG_PNAME]
+        delete blktab[blknum, 0, TAG_BDYBLK]
+        delete blktab[blknum, 0, TAG_DSTBLK]
         delete blktab[blknum, 0, "name"]
-        delete blktab[blknum, 0, "ns"]
-        delete blktab[blknum, 0, "nparam"]
-        delete blktab[blknum, 0, "blkvalid"]
+        delete blktab[blknum, 0, TAG_NS]
+        delete blktab[blknum, 0, TAG_NPARAM]
+        delete blktab[blknum, 0, TAG_BVALID]
         # print_stderr("(blk_walk_USER) DONE Deleted USER " blknum)
     }
     seen_blk[0 + blknum] = 1
@@ -3205,14 +3260,14 @@ function blk_walk_USER(opcode, blknum, seen_blk, indent,
 function blk_walk_WHILE(opcode, blknum, seen_blk, indent)
 {
     if (opcode == OP_DELETE) {
-        #print_stderr("(blk_walk_WHILE) Recursively deleting body_block " blktab[blknum, 0, "body_block"])
-        blk_walk_delete(blktab[blknum, 0, "body_block"], seen_blk)
+        #print_stderr("(blk_walk_WHILE) Recursively deleting body_block " blktab[blknum, 0, TAG_BDYBLK])
+        blk_walk_delete(blktab[blknum, 0, TAG_BDYBLK], seen_blk)
 
-        delete blktab[blknum, 0, "body_block"]
+        delete blktab[blknum, 0, TAG_BDYBLK]
         delete blktab[blknum, 0, "condition"]
-        delete blktab[blknum, 0, "dstblk"]
+        delete blktab[blknum, 0, TAG_DSTBLK]
         delete blktab[blknum, 0, "inv_cond"]
-        delete blktab[blknum, 0, "blkvalid"]
+        delete blktab[blknum, 0, TAG_BVALID]
     }
     seen_blk[0 + blknum] = 1
 }
@@ -3232,7 +3287,7 @@ function blk_dump_block_raw(blknum,
         if (blk == blknum) {
             dbg__print("xeq", 9, "(blk_dump_block_raw) b=" b)
             slot_type_str = ""
-            if (f[BFN_TAG] == "slot_type")
+            if (f[BFN_TAG] == TAG_SLTYPE)
                 slot_type_str = sprintf(" (%s)", ppf__1flag(blk_ll_slot_type(f[BFN_BNUM], f[BFN_SLOT])))
             print_debugfile("m2debug|blknum=" f[BFN_BNUM] \
                             ", slot=" f[BFN_SLOT] \
@@ -3362,10 +3417,10 @@ function xeq__BLK_AGG(agg_block,
 
     # Maintain relative __LINE__ during execution,
     # then restore to original value.
-    stk_push(__line_stack, LINE())
-    sys__write("__LINE__", blktab[agg_block, 0, "line"])
+    stk__push(__line_stack, LINE())
+    sys__write("__LINE__", blktab[agg_block, 0, TAG_LINE])
 
-    for (i = 1; i <= blktab[agg_block, 0, "count"]; i++) {
+    for (i = 1; i <= blktab[agg_block, 0, TAG_COUNT]; i++) {
         slot_type = blk_ll_slot_type(agg_block, i)
         value = blk_ll_slot_value(agg_block, i)
         dbg__print("xeq", 7, sprintf("(xeq__BLK_AGG) LOOP; dstblk=%d, agg_block=%d, slot=%d, slot_type=%s, value='%s'",
@@ -3382,7 +3437,7 @@ function xeq__BLK_AGG(agg_block,
     }
 
     # Restore original __LINE__
-    sys__write("__LINE__", stk_pop(__line_stack))
+    sys__write("__LINE__", stk__pop(__line_stack))
 }
 
 
@@ -3392,7 +3447,7 @@ function ppf__agg(agg_block,
     if (blk_type(agg_block) != BLK_AGG)
         panic(sprintf("(ppf__agg) Block %d type != AGG",
                       agg_block))
-    lim = blktab[agg_block, 0, "count"]
+    lim = blktab[agg_block, 0, TAG_COUNT]
     buf = ""
     for (i = 1; i <= lim; i++) {
         slot_type = blk_ll_slot_type(agg_block, i)
@@ -3418,7 +3473,7 @@ function ppf__BLK_AGG(blknum,
                       slotinfo, count, x)
 {
     slotinfo = ""
-    count = blktab[blknum, 0, "count"]
+    count = blktab[blknum, 0, TAG_COUNT]
     if (count > 0 ) {
         slotinfo = "  Slots:" TOK_NEWLINE
         for (x = 1; x <= count; x++)
@@ -3453,7 +3508,7 @@ function cmd_definition_ppf(name,
     info__gate(OP_READ, TYPE_USER, info, NS(), LEVEL(),
                "(cmd_definition_ppf)", TRUE)
 
-    user_block = cmd_ll_read_ns(info__get(info, "ns"),
+    user_block = cmd_ll_read_ns(info__get(info, TAG_NS),
                                 info__get(info, "name"),
                                 info__get(info, "level"))
     return ppf__user(user_block)
@@ -3464,20 +3519,20 @@ function ppf__user(user_block,
                    name, ns, sig_blk, nparam, param_names, i)
 {
     if ((blk_type(user_block) != BLK_USER) ||
-        (blktab[user_block, 0, "blkvalid"] != TRUE))
+        (blktab[user_block, 0, TAG_BVALID] != TRUE))
         panic("(ppf__user) Bad user_block config")
 
-    ns      = blktab[user_block, 0, "ns"]
+    ns      = blktab[user_block, 0, TAG_NS]
     name    = blktab[user_block, 0, "name"]
-    nparam  = blktab[user_block, 0, "nparam"]
-    sig_blk = blktab[user_block, 0, "sig_block"]
+    nparam  = blktab[user_block, 0, TAG_NPARAM]
+    sig_blk = blktab[user_block, 0, TAG_SIGBLK]
     split("", param_names)
     for (i = 1; i <= nparam; i++)
-        param_names[i] = blktab[user_block, i, "pname"]
+        param_names[i] = blktab[user_block, i, TAG_PNAME]
     dbg__print("sig", 7, sprintf("%s::%s : sig_blk=%d, sig=%s",
                                   ns, name, sig_blk, ppf__signature(sig_blk, param_names)))
     return "@newcmd " ns TOK_NS_QUAL name TOK_SPACE ppf__signature(sig_blk, param_names) TOK_NEWLINE \
-              ppf__agg(blktab[user_block, 0, "body_block"]) TOK_NEWLINE \
+              ppf__agg(blktab[user_block, 0, TAG_BDYBLK]) TOK_NEWLINE \
            "@endcmd"
 }
 
@@ -3489,24 +3544,24 @@ function cmd_destroy(info,
     if (flag_1false_p(info__get(info, "code"), TYPE_USER))
         panic("(cmd_destroy) " info__get(info, "name") " is no longer a user command")
 
-    user_block = cmd_ll_read_ns(info__get(info, "ns"),
+    user_block = cmd_ll_read_ns(info__get(info, TAG_NS),
                                 info__get(info, "name"),
                                 info__get(info, "level"))
     blk_master_delete(user_block)
-    # delete namtab[M2_NS, id, ROOT_LEVEL, "code"]
-    # delete symtab[M2_NS, name, NOKEY, level, "user_block"]
+    # delete namtab[M2_NS, id, ROOT_LEVEL, TAG_CODE]
+    # delete symtab[M2_NS, name, NOKEY, level, TAG_USRBLK]
 }
 
 
 function cmd_ll_read_ns(ns, name, level)
 {
-    return symtab[ns, name, NOKEY, level, "user_block"]
+    return symtab[ns, name, NOKEY, level, TAG_USRBLK]
 }
 
 
 function cmd_ll_write_ns(ns, name, level, user_block)
 {
-    return symtab[ns, name, NOKEY, level, "user_block"] = user_block
+    return symtab[ns, name, NOKEY, level, TAG_USRBLK] = user_block
 }
 
 
@@ -3522,7 +3577,7 @@ function execute__invoc_command(invoc_block,
         return
     }
 
-    ns          = blktab[invoc_block, 0, "ns"]
+    ns          = blktab[invoc_block, 0, TAG_NS]
     name        = blktab[invoc_block, 0, "name"]
     invoc_level = blktab[invoc_block, 0, "level"]
     invoc_code  = blktab[invoc_block, 0, "code"]
@@ -3540,20 +3595,20 @@ function execute__invoc_command(invoc_block,
 
     # Build argument values
     split("", xval)
-    nparam = blktab[invoc_block, 0, "nparam"]
+    nparam = blktab[invoc_block, 0, TAG_NPARAM]
     zig__4load_xval(invoc_block, xval)
 
     # Now create actual args[] array
     split("", args)
     args[0, "invoc_block"]  = invoc_block
-    args[0, "ns"]    = blktab[invoc_block, 0, "ns"]
+    args[0, TAG_NS]    = blktab[invoc_block, 0, TAG_NS]
     args[0, "name"]  = blktab[invoc_block, 0, "name"]
     args[0, "narg"]  = blktab[invoc_block, 0, "narg"]
     args[0, "nelem"] = blktab[invoc_block, 0, "nelem"]
     for (i = 1; i <= nparam; i++) {
         dbg__print("sig", 8, "(execute__invoc_command) i=" i)
-        pname = blktab[invoc_block, i, "pname"]
-        type = first(pcode = blktab[invoc_block, i, "pcode"])
+        pname = blktab[invoc_block, i, TAG_PNAME]
+        type = first(pcode = blktab[invoc_block, i, TAG_PCODE])
 
         if (type == TYPE_SYMBOL) {
             if (flag_1true_p(pcode, FLAG_INTEGER))
@@ -3573,7 +3628,7 @@ function execute__invoc_command(invoc_block,
 
     trace(TRACE_COMMAND, name, sprintf("[Execute] @%s %s", name, "<unknown args>")) #cmdline))
     old_level = LEVEL()
-    stk_push(__me_stack, TOK_AT name)
+    stk__push(__me_stack, TOK_AT name)
 
     # DISPATCH
     # Also need an array entry to initialize command name.  [search: CMDS] - may be obsolete
@@ -3614,6 +3669,8 @@ function execute__invoc_command(invoc_block,
     else if (name ==   "lremove")           xeq_cmd__lremove(args)
     else if (name ==   "m2ctl")             xeq_cmd__m2ctl(args)
     else if (name ==   "namespace")         xeq_cmd__namespace(args)
+    else if (name ==   "nspop")             xeq_cmd__nspop(args)
+    else if (name ==   "nspush")            xeq_cmd__nspush(args)
     else if (name ~ /^s?paste$/)            xeq_cmd__include(args)
     else if (name ==   "pop")               xeq_cmd__pop(args)
     else if (name ~  /^(push|lappend)$/)    xeq_cmd__push(args)
@@ -3637,7 +3694,7 @@ function execute__invoc_command(invoc_block,
     else
         panic("(execute__invoc_command) Unrecognized command '" name "'")
 
-    stk_pop(__me_stack)
+    stk__pop(__me_stack)
     if (LEVEL() != old_level)
         panic(sprintf("(execute__invoc_command) [@%s] Level mismatch; old_level=%d, LEVEL()=%d",
                       name, old_level, LEVEL()))
@@ -3656,10 +3713,10 @@ function execute__invoc_command(invoc_block,
 function dump_parse_stack(    level, block, block_type)
 {
     print_debugfile("m2debug|(dump_parse_stack) BEGIN")
-    if (stk_depth(__parse_stack) == 0)
+    if (stk__depth(__parse_stack) == 0)
         print_debugfile("m2debug|(dump_parse_stack) Parse stack is empty")
     else
-        for (level = stk_depth(__parse_stack); level > 0; level--) {
+        for (level = stk__depth(__parse_stack); level > 0; level--) {
             block = __parse_stack[level]
             block_type = blk_type(block)
             print_debugfile("m2debug|(dump_parse_stack) Level " level ", block # " block ", type=" ppf__1flag(block_type) )
@@ -3684,8 +3741,8 @@ function prep_file(filename,
     if (filename == "-")
         filename = STDIN
 
-    blktab[file_block, 0, "filename"] = filename
-    blktab[file_block, 0, "atmode"] = MODE_AT_PROCESS
+    blktab[file_block, 0, TAG_FILNAM] = filename
+    blktab[file_block, 0, TAG_ATMODE] = MODE_AT_PROCESS
 
     dbg__print("parse", 7, "(prep_file) END; file_block => " file_block)
     return file_block
@@ -3702,11 +3759,11 @@ function dofile(filename,
     # and a BLK_TERMINAL to receive output
     file_block = prep_file(filename)
     trace(TRACE_BLOCKS, EMPTY, sprintf("[Block Update] %d => %s '%s'",
-                                       file_block, "FILE", filename))
+                                       file_block, ppf__1flag(BLK_FILE), filename))
 
     dbg__print("parse", 7, sprintf("(dofile) Pushing file block %d (%s) onto source_stack", file_block, filename))
-    stk_push(__source_stack, file_block)
-    stk_push(__parse_stack, __terminal)
+    stk__push(__source_stack, file_block)
+    stk__push(__parse_stack, __terminal)
 
     dbg__print("parse", 5, "(dofile) CALLING parse__file()")
     retval = parse__file(M2_NS)
@@ -3714,7 +3771,7 @@ function dofile(filename,
     dbg__print("parse", 5, "(dofile) RETURNED FROM parse__file()")
 
     # Clean up
-    p = stk_pop(__parse_stack)
+    p = stk__pop(__parse_stack)
     dbg__print("parse", 7, "(dofile) popped parse_stack => " p)
     dbg__print("parse", 5, "(dofile) END => " ppf__bool(retval))
     return retval
@@ -3738,18 +3795,18 @@ function dofile(filename,
 function parse__file(default_ns,
                      filename, file_block, pstat, d)
 {
-    if (stk_empty_p(__source_stack))
+    if (stk__empty_p(__source_stack))
         panic("(parse__file) Source stack is empty")
-    file_block = stk_top(__source_stack)
+    file_block = stk__top(__source_stack)
 
-    filename = blktab[file_block, 0, "filename"]
+    filename = blktab[file_block, 0, TAG_FILNAM]
     dbg__print("parse", 2, sprintf("(parse__file) filename='%s', dstblk=%d, mode=%s",
                                   filename, DSTBLK(),
-                                  ppf__1flag(blktab[file_block, 0, "atmode"])))
+                                  ppf__1flag(blktab[file_block, 0, TAG_ATMODE])))
     if (!path_exists_p(filename)) {
         dbg__print("parse", 2, sprintf("(parse__file) END File '%s' does not exist => %s",
                                      filename, ppf__bool(FALSE)))
-        stk_pop(__source_stack) # Remove BLK_FILE for non-existent file
+        stk__pop(__source_stack) # Remove BLK_FILE for non-existent file
         blk_master_delete(file_block)
         return FALSE
     }
@@ -3762,13 +3819,13 @@ function parse__file(default_ns,
 
     __files[filename] = file_block
     sys__incr("__NFILE__", 1); __rnf++
-    blktab[file_block, 0, "open"]          = TRUE
-    blktab[file_block, 0, "ever_opened"]   = TRUE
-    blktab[file_block, 0, "old.buffer"]    = __buffer
-    blktab[file_block, 0, "old.file"]      = FILE()
-    blktab[file_block, 0, "old.file_uuid"] = sys__read("__FILE_UUID__", NOKEY)
-    blktab[file_block, 0, "old.ns"]        = NS()
-    stk_push(__line_stack, LINE())
+    blktab[file_block, 0, TAG_OPENP]          = TRUE
+    blktab[file_block, 0, TAG_EVOPEN]   = TRUE
+    blktab[file_block, 0, TAG_OBUF]    = __buffer
+    blktab[file_block, 0, TAG_OFILE]      = FILE()
+    blktab[file_block, 0, TAG_OFUUID] = sys__read("__FILE_UUID__", NOKEY)
+    blktab[file_block, 0, TAG_ONS]        = NS()
+    stk__push(__line_stack, LINE())
     dbg__print_block("ship_out", 7, file_block, "(parse__file) file_block")
 
     # Set up new file context
@@ -3781,13 +3838,13 @@ function parse__file(default_ns,
     # Read the file and process each line
     run_hook("file_open")
 
-    stk_replace_top(__ns_stack, default_ns)
+    stk__replace_top(__ns_stack, default_ns)
     dbg__print("parse", 5, "(parse__file) CALLING parse()")
     pstat = parse()
     if (!pstat)
         dbg__print("parse", 3, "(parse__file) Error parsing file '" filename "'")
     dbg__print("parse", 5, "(parse__file) RETURNED FROM parse() => " ppf__bool(pstat))
-    stk_replace_top(__ns_stack, blktab[file_block, 0, "old.ns"])
+    stk__replace_top(__ns_stack, blktab[file_block, 0, TAG_ONS])
 
     # Reached end of file
     flush_stdout(SYNC_FILE)
@@ -3796,16 +3853,16 @@ function parse__file(default_ns,
     # Avoid I/O errors (on BSD at least) on attempt to close stdin
     if (filename != STDIN)
         close(filename)
-    blktab[file_block, 0, "open"] = FALSE
+    blktab[file_block, 0, TAG_OPENP] = FALSE
     __files[filename] = 0
 
-    if (stk_pop(__source_stack) != file_block)
+    if (stk__pop(__source_stack) != file_block)
         panic("(parse__file) File block mismatch")
-    __buffer = blktab[file_block, 0, "old.buffer"]
+    __buffer = blktab[file_block, 0, TAG_OBUF]
     sys__incr( "__DEPTH__",     -1);
-    sys__write("__FILE__",      blktab[file_block, 0, "old.file"])
-    sys__write("__FILE_UUID__", blktab[file_block, 0, "old.file_uuid"])
-    sys__write("__LINE__",      stk_pop(__line_stack))
+    sys__write("__FILE__",      blktab[file_block, 0, TAG_OFILE])
+    sys__write("__FILE_UUID__", blktab[file_block, 0, TAG_OFUUID])
+    sys__write("__LINE__",      stk__pop(__line_stack))
     blk_master_delete(file_block)
 
     if (sys__read("__DEPTH__", NOKEY) > 0)
@@ -3829,19 +3886,19 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
 
     # The "parser" is the topmost element of the __parse_stack
     # which we wish to access a few times
-    if (stk_empty_p(__parse_stack))
+    if (stk__empty_p(__parse_stack))
         panic("Parse error: Empty parse stack")
-    parser = stk_top(__parse_stack)
+    parser = stk__top(__parse_stack)
     parser_type = blk_type(parser)
     parser_label = ppf__1flag(parser_type)
 
-    if (stk_empty_p(__source_stack))
+    if (stk__empty_p(__source_stack))
         panic("Parse error: Empty source stack")
-    src_block = stk_top(__source_stack)
+    src_block = stk__top(__source_stack)
 
     # terminator is a regular expression, and we call
     # match($1, terminator) to see if terminator is seen.
-    terminator = blktab[parser, 0, "terminator"]
+    terminator = blktab[parser, 0, TAG_TRMN8R]
     retval = FALSE
     __parse_depth++
 
@@ -3861,10 +3918,10 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
             # EOF on any other block type means the parse didn't find
             # a terminator, so return FALSE.
             dbg__print("parse", 5, sprintf("(parse) [%s] readline() detected EOF on %s '%s'",
-                                           parser_label, ppf__1flag(blktab[src_block, 0, "type"]),
-                                           blktab[src_block, 0, "filename"]))
-            if (      (src_block, 0, "oob_terminator") in blktab &&
-                blktab[src_block, 0, "oob_terminator"] == "EOF")
+                                           parser_label, ppf__1flag(blktab[src_block, 0, TAG_TYPE]),
+                                           blktab[src_block, 0, TAG_FILNAM]))
+            if (      (src_block, 0, TAG_OOBTRM) in blktab &&
+                blktab[src_block, 0, TAG_OOBTRM] == "EOF")
                 retval = TRUE
             break          # out of entire parsing loop, to then return
         }
@@ -3924,7 +3981,7 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
             if ((nparts = nam__scan(uname, info)) != 1)
                 panic("(parse) Scan error: " uname)
             cmd = info__get(info, "name")
-            ns  = info__get(info, "ns") # May be empty!
+            ns  = info__get(info, TAG_NS) # May be empty!
 
             # See if it's a built-in command
             if (nam_ll_in_ns(M2_SYSNS, cmd, ROOT_LEVEL) &&
@@ -3932,7 +3989,7 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                              TYPE_COMMAND))
             {
                 if (ns == EMPTY) {
-                    ns = info["ns"] = M2_SYSNS
+                    ns = info[TAG_NS] = M2_SYSNS
                     sub(/^@/, TOK_AT M2_SYSNS TOK_NS_QUAL)
                     trace(TRACE_QUALIFICATION, EMPTY,
                           sprintf("[Qualify] '%s' => '%s'", orig, $0))
@@ -3956,8 +4013,8 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                 dbg__print("sig", 4, "(parse) [CMD] Good signature")
                 dbg__print_block("sig", 4, invoc_block, "(parse) invoc_block from zig__2parse_invocation('" $0 "',@info)")
 
-                blktab[invoc_block, 0, "line"] = LINE()
-                blktab[invoc_block, 0, "src.line"] = $0
+                blktab[invoc_block, 0, TAG_LINE] = LINE()
+                blktab[invoc_block, 0, TAG_SRCLIN] = $0
 
                 # See if it's immediate
                 if (flag_1true_p(code, FLAG_IMMEDIATE)) {
@@ -4031,7 +4088,7 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                             # must also be shipped out like a normal command
                             # would have been.
                             found = FALSE
-                            for (i = stk_depth(__parse_stack); i > 0; i--) {
+                            for (i = stk__depth(__parse_stack); i > 0; i--) {
                                 scnt = blk_type(__parse_stack[i])
                                 if (scnt == BLK_FOR || scnt == BLK_WHILE) {
                                     found = TRUE
@@ -4067,12 +4124,12 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                                 error(sprintf("@%s: Pattern '%s' not found%s",
                                               cmd, pattern, VERBOSE() ? TOK_NEWLINE save_line : EMPTY),
                                       "", save_lineno)
-                            blktab[invoc_block, 0, "agg_block"] = agg_block
+                            blktab[invoc_block, 0, TAG_AGGBLK] = agg_block
                             #print_stderr("(parse) @data agg_block=" agg_block)
 
                         } else if (cmd == "return") {
                             found = FALSE
-                            for (i = stk_depth(__parse_stack); i > 0; i--) {
+                            for (i = stk__depth(__parse_stack); i > 0; i--) {
                                 dbg__print("parse", 2, sprintf("i=%d, __parse_stack[i])=%d", i, __parse_stack[i]))
                                 dbg__print_block("parse", 2, __parse_stack[i], "Parsing @return:")
                                 scnt = blk_type(__parse_stack[i])
@@ -4126,12 +4183,12 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                                     dbg__sys_level_p("parse", 3))
                                     print_debugfile(sprintf("m2debug|(parse) [%s] Declaring '%s'::'%s' (lev=%d) as type %s",
                                                             parser_label,
-                                                            info__get(info2, "ns"), info__get(info2, "name"),
+                                                            info__get(info2, TAG_NS), info__get(info2, "name"),
                                                             LEVEL(), ppf__1flag(new_type)))
                                 # if (new_type == TYPE_ARRAY)
                                 #     print_stderr(sprintf(">> Array +namtab/parse: %s::%s [lev %d]",
-                                #                          info__get(info2, "ns"), info__get(info2, "name"), LEVEL()))
-                                nam_ll_write_ns(info__get(info2, "ns"), info__get(info2, "name"), LEVEL(), new_type)
+                                #                          info__get(info2, TAG_NS), info__get(info2, "name"), LEVEL()))
+                                nam_ll_write_ns(info__get(info2, TAG_NS), info__get(info2, "name"), LEVEL(), new_type)
                             }
 
                         } else if (cmd == "define" || cmd == "input" || cmd == "set") {
@@ -4161,7 +4218,7 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
 
                             # These commands will auto-vivify Symbols, but not Arrays or Lists.
                             dbg__print(sprintf("parse", 8, "(parse) Found @%s: ns='%s', cmd='%s', code='%s'\n   $0='%s'",
-                                               cmd, info__get(info2, "ns"), info__get(info2, "name"), ppf__allflags(info__get(info2, "code")), $0))
+                                               cmd, info__get(info2, TAG_NS), info__get(info2, "name"), ppf__allflags(info__get(info2, "code")), $0))
                             if (! nam__valid_p($2, PTYPE_SCALAR, TRUE))
                                 error(sprintf("%s: Name '%s' is not valid%s",
                                               TOK_AT cmd, $2, VERBOSE() ? " [parse:A]" TOK_NEWLINE $0 : EMPTY))
@@ -4190,17 +4247,17 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                                 panic(sprintf("(parse) Cannot handle '%s' of type %s", $2, ppf__1flag(code2)))
 
                             new_level = nam_system_p(info__get(info2, "name")) ? ROOT_LEVEL : LEVEL()
-                            if (! nam_ll_in_ns(info__get(info2, "ns"),
+                            if (! nam_ll_in_ns(info__get(info2, TAG_NS),
                                                info__get(info2, "name"),
                                                new_level)) {
                                 if (dbg__sys_level_p("nam", 5) ||
                                     dbg__sys_level_p("parse", 3))
                                     print_debugfile(sprintf("m2debug|(parse) [%s] Declaring '%s'::'%s' (lev=%d) as type %s",
                                                             parser_label,
-                                                            info__get(info2, "ns"), info__get(info2, "name"),
+                                                            info__get(info2, TAG_NS), info__get(info2, "name"),
                                                             new_level, ppf__1flag(new_type)))
 
-                                nam_ll_write_ns(info__get(info2, "ns"), info__get(info2, "name"),
+                                nam_ll_write_ns(info__get(info2, TAG_NS), info__get(info2, "name"),
                                                 new_level, new_type)
                             }
                         }
@@ -4267,7 +4324,7 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                             # to find nparam and friends.
                             new_cmd_name = blktab[new_block, 0, "name"]
 
-                            ns = blktab[new_block, 0, "ns"]
+                            ns = blktab[new_block, 0, TAG_NS]
                             dbg__print("parse", 3, sprintf("(parse) [" parser_label "] Declaring new user command '%s::%s' at level %d",
                                                            ns, new_cmd_name, LEVEL()))
                             nam_ll_write_ns(ns, new_cmd_name, LEVEL(), TYPE_USER)
@@ -4284,7 +4341,7 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                             dump_parse_stack()
 
                         } else
-                            error("@sm2ctl: Unrecognized parameter: " $1)
+                            error("@sm2ctl: Unrecognized subcmd: " $1)
 
                     } else
                         panic("(parse) [" parser_label "] Found immediate command " cmd " but no handler")
@@ -4312,7 +4369,7 @@ function parse(    code, terminator, rstat, cmd, retval, new_block, fc,
                     # case and let normal text ship out.  But since it's
                     # *not* NAME_NOT_FOUND, something *was* found at "level".
                     # See if it's a user command and ship it out if so.
-                    ns = info__get(info, "ns")
+                    ns = info__get(info, TAG_NS)
                     name = info__get(info, "name")
                     dbg__print("parse", 7, sprintf("(parse) [%s] Looking for user, using ns='%s', name='%s'",
                                                    parser_label, ns, name))
@@ -4363,9 +4420,9 @@ function ppf__BLK_FILE(blknum)
 {
     return sprintf("  filename: %s (%s)\n" \
                    "  atmode  : %s",
-                   blktab[blknum, 0, "filename"],
-                   blktab[blknum, 0, "open"] ? "OPEN" : "CLOSED",
-                   ppf__1flag(blktab[blknum, 0, "atmode"]))
+                   blktab[blknum, 0, TAG_FILNAM],
+                   blktab[blknum, 0, TAG_OPENP] ? "OPEN" : "CLOSED",
+                   ppf__1flag(blktab[blknum, 0, TAG_ATMODE]))
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
 
@@ -4554,7 +4611,7 @@ function ppf__allflags(code,
 #*****************************************************************************
 function msg__add(text)
 {
-    # stk_push(__msg_stack, text)
+    # stk__push(__msg_stack, text)
     __m2_msg = text     (__m2_msg ? TOK_NEWLINE __m2_msg : EMPTY)
 }
 
@@ -4665,10 +4722,10 @@ function nam__scan(text, info,
     # dbg__print("nam", 5, sprintf("(nam__scan) START text='%s'", text))
     info["urtext"] = text
     name = key = info["name"] = info["key"] = EMPTY
-    info["ns"] = info["errtext"] = EMPTY
-    # To see if `text' is syntactically correct, check info["lexvalid"] but
+    info[TAG_NS] = info["errtext"] = EMPTY
+    # To see if `text' is syntactically correct, check info["lex_valid"] but
     # be aware you may be referring to a non-existent symbol.
-    info["_key_valid"] = info["_lexvalid"] = info["declared"] = \
+    info["_key_valid"] = info["_lex_valid"] = info["declared"] = \
        info["_defined"] = info["_protected"] = UNKNOWN
     info["errorp"] = info["has_qual"] = info["has_bracket"] = FALSE
 
@@ -4681,7 +4738,7 @@ function nam__scan(text, info,
     if (text !~ /^([A-Za-z_][A-Za-z_0-9]*::)?[A-Za-z#_][A-Za-z#_0-9]*(\[[ !-~]+\])?$/) {
     #             <NS (opt)-----------------><NAME------------------><KEY (opt)--->
         dbg__print("nam", 2, sprintf("(nam__scan) '%s' => %d", text, ERROR))
-        info["_lexvalid"] = FALSE
+        info["_lex_valid"] = FALSE
         info["errorp"] = TRUE
         msg__add(info["errtext"] = "Invalid name '" text "'")
         return ERROR            # interpret as ERR_SCAN_INVALID_NAME
@@ -4715,18 +4772,18 @@ function nam__scan(text, info,
         ns = substr(text, 1, qual - 1)
         if (emptyp(ns) ||
             !nam__valid_p(ns, PTYPE_NS, TRUE) ||
-            ns == "awk") {
-            info["_lexvalid"] = FALSE
+            ns == M2_AWKNS) {
+            info["_lex_valid"] = FALSE
             info["errorp"] = TRUE
             msg__add(info["errtext"] = "Invalid namespace '" ns "'")
             return ERROR            # interpret as ERR_SCAN_INVALID_NAME
         }
-        info["ns"] = ns
+        info[TAG_NS] = ns
         text = substr(text, qual + 2)
     }
     name = text
     if (name == EMPTY) {
-        info["_lexvalid"] = FALSE
+        info["_lex_valid"] = FALSE
         info["errorp"] = TRUE
         msg__add(info["errtext"] = "Name cannot be empty!")
         return ERROR            # interpret as ERR_SCAN_INVALID_NAME
@@ -4734,7 +4791,7 @@ function nam__scan(text, info,
     # Appears redundant at first glance, but protects against
     #     ns1::ns2::badsym
     if (index(name, TOK_NS_QUAL) > 0) {
-        info["_lexvalid"] = FALSE
+        info["_lex_valid"] = FALSE
         info["errorp"] = TRUE
         msg__add(info["errtext"] = "Invalid qualification '" name "'")
         return ERROR            # interpret as ERR_SCAN_INVALID_NAME
@@ -4766,7 +4823,7 @@ function nam__lookup(info,
     found = FALSE
     name = info["name"]
 
-    if (info__get(info, "errorp") || info__get(info, "lexvalid") != TRUE) {
+    if (info__get(info, "errorp") || info__get(info, "lex_valid") != TRUE) {
         info["errorp"] = TRUE
         msg__add(info["errtext"] =              \
             sprintf("%s%s%s",
@@ -4777,7 +4834,7 @@ function nam__lookup(info,
     }
     dbg__print("sym", 5, sprintf("(nam__lookup) name='%s' START", name))
 
-    ns = info__get(info, "ns")
+    ns = info__get(info, TAG_NS)
     if (ns == M2_ENVNS) {
         if (info__get(info, "key") != EMPTY ||
             ! nam__valid_p(name, PTYPE_ENV_VAR, FALSE)) {
@@ -4791,7 +4848,7 @@ function nam__lookup(info,
         if (! found) {
             # Set the text when the name isn't found, but not the error flag itself.
             msg__add(info["errtext"] = sprintf("%s '%s' not found",
-                                               ppf__1flag(info__get(info, "type")), name))
+                                               ppf__1flag(info__type(info)), name))
             return NAME_NOT_FOUND
         }
         info["declared"] = info["_defined"] = TRUE
@@ -4803,7 +4860,7 @@ function nam__lookup(info,
 
     if (emptyp(ns) && double_underscores_p(name)) {
         #print_stderr("(nam__lookup) ns=" ns ", name='" name "'")
-        info["ns"] = ns = M2_SYSNS
+        info[TAG_NS] = ns = M2_SYSNS
     }
     # In code below, if the name is actually found in the namespace:
     # 1. found == TRUE
@@ -4822,13 +4879,13 @@ function nam__lookup(info,
     } else {
         # - Plain name ("foo"):
         #   Look through each __ns_stack element from current level down to ROOT_LEVEL.
-        for (i = stk_depth(__ns_stack); i > 0; i--) {
+        for (i = stk__depth(__ns_stack); i > 0; i--) {
             ns = __ns_stack[i]
             dbg__print("nam", 7, sprintf("(nam__lookup) Checking ns '%s' from %d to 0",
                                          ns, LEVEL()))
             for (level = LEVEL(); level >= ROOT_LEVEL; level--) {
                 if ((found = info__lookup_found_p(info, ns, name, level))) {
-                    info["ns"] = ns
+                    info[TAG_NS] = ns
                     break
                 }
             }
@@ -4845,7 +4902,7 @@ function nam__lookup(info,
     if (info["has_bracket"] && !info["group"]) {
         info["errorp"] = TRUE
         msg__add(info["errtext"] = sprintf("Cannot use brackets with %s '%s'",
-                                           ppf__1flag(info__get(info, "type")), name))
+                                           ppf__1flag(info__type(info)), name))
         return ERR_SCAN_INVALID_NAME
     }
     return level
@@ -4867,40 +4924,40 @@ function info__lookup_found_p(info, ns, name, level,
     info["level"] = level
 
     if (type == TYPE_ARRAY) {
-        info["_defined"] = info__get(info, "lexvalid") &&
+        info["_defined"] = info__get(info, "lex_valid") &&
                            sym_ll_in_ns(ns, name, info__get(info, "key"), level)
 
     } else if (type == TYPE_COMMAND  ||
                type == TYPE_FUNCTION ||
                type == PTYPE_INTERNAL) {
-        info["_defined"] = info__get(info, "lexvalid") &&
+        info["_defined"] = info__get(info, "lex_valid") &&
                            ns == M2_SYSNS && level == ROOT_LEVEL
-                           #((M2_SYSNS, name, ROOT_LEVEL, "code") in namtab)
+                           #((M2_SYSNS, name, ROOT_LEVEL, TAG_CODE) in namtab)
 
     } else if (type == TYPE_DEFERRED) {
         sym_deferred_define_now(name)
         info["_defined"] = TRUE
 
     } else if (type == TYPE_LIST) {
-        info["_defined"] = info__get(info, "lexvalid") &&
-                           ((ns, name, NOKEY, level, "agg_block") in symtab)
+        info["_defined"] = info__get(info, "lex_valid") &&
+                           ((ns, name, NOKEY, level, TAG_AGGBLK) in symtab)
         if (info["_defined"])
-            info["agg_block"] = symtab[ns, name, NOKEY, level, "agg_block"]
+            info[TAG_AGGBLK] = symtab[ns, name, NOKEY, level, TAG_AGGBLK]
 
     } else if (type == TYPE_SEQUENCE) {
-        info["_defined"] = info__get(info, "lexvalid") &&
-                           ((ns, name, NOKEY, ROOT_LEVEL, "seqval") in symtab)
+        info["_defined"] = info__get(info, "lex_valid") &&
+                           ((ns, name, NOKEY, ROOT_LEVEL, TAG_SEQVAL) in symtab)
 
     } else if (type == TYPE_SYMBOL) {
-        info["_defined"] = info__get(info, "lexvalid") &&
+        info["_defined"] = info__get(info, "lex_valid") &&
                             (flag_1true_p(code, FLAG_DEFERRED) ||
                              sym_ll_in_ns(ns, name, NOKEY, level))
 
     } else if (type == TYPE_USER) {
-        info["_defined"] = info__get(info, "lexvalid") &&
-                           ((ns, name, NOKEY, level, "user_block") in symtab)
+        info["_defined"] = info__get(info, "lex_valid") &&
+                           ((ns, name, NOKEY, level, TAG_USRBLK) in symtab)
         if (info["_defined"])
-            info["user_block"] = cmd_ll_read_ns(ns, name, level)
+            info[TAG_USRBLK] = cmd_ll_read_ns(ns, name, level)
 
     } else
         panic("(info__lookup_found_p) Unhandled type: " ppf__1flag(type))
@@ -4954,16 +5011,16 @@ function nam_purge(ns, level,
             continue
         #print_stderr(sprintf("(nam_purge) '%s' type %s", pname, ppf__1flag(type)))
         if (type == TYPE_LIST) {
-            agg_block = symtab[pns, pname, NOKEY, plevel, "agg_block"]
+            agg_block = symtab[pns, pname, NOKEY, plevel, TAG_AGGBLK]
             lis__clear(pns, pname, plevel)
             if (integerp(agg_block)) {
                 #print_stderr("(nam_purge) Deleting agg_block " agg_block)
                 blk_master_delete(agg_block)
             }
-            delete blktab[agg_block, 0, "count"]
-            delete blktab[agg_block, 0, "offset"]
-            delete blktab[agg_block, 0, "line"]
-            delete symtab[pns, pname, NOKEY, plevel, "agg_block"]
+            delete blktab[agg_block, 0, TAG_COUNT]
+            delete blktab[agg_block, 0, TAG_OFFSET]
+            delete blktab[agg_block, 0, TAG_LINE]
+            delete symtab[pns, pname, NOKEY, plevel, TAG_AGGBLK]
         }
         trace(TRACE_SYMBOL_READ_WRITE, pname,
               sprintf("[Name Delete] %s (lev=%d)", pname, plevel))
@@ -4991,7 +5048,7 @@ function dump__names(target_namespace, filter_flags, include_sys,
         name  = f[NFN_NAME]
         level = f[NFN_LEVEL] + 0
         tag   = f[NFN_TAG]
-        if (tag != "code")
+        if (tag != TAG_CODE)
             continue
         code = nam_ll_read_ns(ns, name, level)
 
@@ -5031,7 +5088,7 @@ function nam_ll_read_ns(ns, name, level)
         panic("(nam_ll_read_ns) LEVEL must not be empty")
     if (ns == EMPTY)
         panic("(nam_ll_read_ns) ns must not be empty")
-    return namtab[ns, name, level, "code"]
+    return namtab[ns, name, level, TAG_CODE]
 }
 
 
@@ -5047,7 +5104,7 @@ function nam_ll_in_ns(ns, name, level)
     #     ns = M2_SYSNS
     # else
     #     print_stderr(sprintf("(nam_ll_in_ns) Looking for '%s' at level %s", name, level))
-    return (ns, name, level, "code") in namtab
+    return (ns, name, level, TAG_CODE) in namtab
 }
 
 
@@ -5059,7 +5116,7 @@ function nam_ll_write_ns(ns, name, level, code,
     if (ns == EMPTY)
         panic("(nam_ll_write_ns) ns must not be empty")
     if (! nam__valid_p(ns, PTYPE_NS, TRUE) ||
-        ns == "awk")
+        ns == M2_AWKNS)
         panic("(nam_ll_write_ns) Bad ns '" ns "'")
     if (! nam__valid_p(name, PTYPE_NAME, TRUE))
         panic("(nam_ll_write_ns) Bad name '" name "'")
@@ -5076,7 +5133,7 @@ function nam_ll_write_ns(ns, name, level, code,
     # if (ns != M2_SYSNS)
     #     print_stderr("TEMP: " msg)
     trace(TRACE_SYMBOL_READ_WRITE, name, msg)
-    return namtab[ns, name, level, "code"] = code
+    return namtab[ns, name, level, TAG_CODE] = code
 }
 
 
@@ -5098,6 +5155,15 @@ function info__dump(info,
 }
 
 
+function info__type(info)
+{
+    if ("code" in info)
+        return first(info["code"])
+    # Empty code is okay here...
+    return PTYPE_UNDEF
+}
+
+
 function info__get(info, elem,
                    val, type, ns, name, level, user_block)
 {
@@ -5112,12 +5178,12 @@ function info__get(info, elem,
                                               PTYPE_KEY, TRUE)
         return info["_key_valid"]
     }
-    else if (elem == "lexvalid") {
-        if (info["_lexvalid"] == UNKNOWN)
-            info["_lexvalid"] = info__get(info, "name_valid") &&
+    else if (elem == "lex_valid") {
+        if (info["_lex_valid"] == UNKNOWN)
+            info["_lex_valid"] = info__get(info, "name_valid") &&
                                 (info__get(info, "nparts") == 1 ? TRUE  \
                                  : info__get(info, "key_valid"))
-        return info["_lexvalid"]
+        return info["_lex_valid"]
     }
     else if (elem == "protected") {
         if (info["_protected"] == UNKNOWN)
@@ -5125,18 +5191,18 @@ function info__get(info, elem,
         return info["_protected"]
     }
     else if (elem == "sig_block") {
-        ns    = info__get(info, "ns")
+        ns    = info__get(info, TAG_NS)
         name  = info__get(info, "name")
         level = info__get(info, "level")
-        type  = info__get(info, "type")
+        type  = info__type(info)
         if (type == TYPE_COMMAND || type == TYPE_FUNCTION) {
-            if ((ns, name, level, "sig_block") in namtab)
-                return namtab[ns, name, level, "sig_block"]
+            if ((ns, name, level, TAG_SIGBLK) in namtab)
+                return namtab[ns, name, level, TAG_SIGBLK]
             else
                 panic("(info__get) No signature for " ns TOK_NS_QUAL name)
         } else if (type == TYPE_USER) {
             user_block = cmd_ll_read_ns(ns, name, level)
-            return blktab[user_block, 0, "sig_block"]
+            return blktab[user_block, 0, TAG_SIGBLK]
         } else
             panic("(info__get) info obj has bad type")
     }
@@ -5148,12 +5214,9 @@ function info__get(info, elem,
         val = info__get(info, "value")
         return val != FALSE && val != EMPTY
     }
-    else if (elem == "type") {
-        if ("code" in info)
-            return first(info__get(info, "code"))
-        # Empty code is okay here...
-        return PTYPE_UNDEF
-    } else if (elem == "value")
+    else if (elem == TAG_TYPE)
+        return info__type(info)
+    else if (elem == "value")
         return _syminfo_fetch(info)
     else if (! (elem in info))
         panic("(info__get) Info does not contain element '" elem "'")
@@ -5175,10 +5238,10 @@ function info__get(info, elem,
 #*****************************************************************************
 function NS(    retval)
 {
-    if (stk_empty_p(__ns_stack))
+    if (stk__empty_p(__ns_stack))
         panic("(NS) Empty __ns_stack")
-    #return stk_top(__ns_stack)
-    retval = stk_top(__ns_stack)
+    #return stk__top(__ns_stack)
+    retval = stk__top(__ns_stack)
     return retval
 }
 
@@ -5210,46 +5273,46 @@ function seq_definition_ppf_ns(qname,
 
     if (seq_ll_read_ns(ns, name) != SEQ_DEFAULT_INIT)
         buf = buf AT_SEQUENCE "setval " seq_ll_read_ns(ns, name) TOK_NEWLINE
-    if (symtab[ns, name, NOKEY, ROOT_LEVEL, "init"] != SEQ_DEFAULT_INIT)
-        buf = buf AT_SEQUENCE "setinit " symtab[ns, name, NOKEY, ROOT_LEVEL, "init"] TOK_NEWLINE
-    if (symtab[ns, name, NOKEY, ROOT_LEVEL, "incr"] != SEQ_DEFAULT_INCR) {
+    if (symtab[ns, name, NOKEY, ROOT_LEVEL, TAG_SEQINI] != SEQ_DEFAULT_INIT)
+        buf = buf AT_SEQUENCE "setinit " symtab[ns, name, NOKEY, ROOT_LEVEL, TAG_SEQINI] TOK_NEWLINE
+    if (symtab[ns, name, NOKEY, ROOT_LEVEL, TAG_SEQINC] != SEQ_DEFAULT_INCR) {
         print_stderr(sprintf("(seq_definition_ppf_ns) %s != %s ?",
-                             symtab[ns, name, EMPTY, ROOT_LEVEL, "incr"], SEQ_DEFAULT_INCR))
-        buf = buf AT_SEQUENCE "setincr " symtab[ns, name, NOKEY, ROOT_LEVEL, "incr"] TOK_NEWLINE
+                             symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQINC], SEQ_DEFAULT_INCR))
+        buf = buf AT_SEQUENCE "setincr " symtab[ns, name, NOKEY, ROOT_LEVEL, TAG_SEQINC] TOK_NEWLINE
     }
-    if (symtab[ns, name, NOKEY, ROOT_LEVEL, "fmt"] != sys__read("__FMT__", "seq"))
-        buf = buf AT_SEQUENCE "format " symtab[ns, name, NOKEY, ROOT_LEVEL, "fmt"] TOK_NEWLINE
+    if (symtab[ns, name, NOKEY, ROOT_LEVEL, TAG_SEQFMT] != sys__read("__FMT__", "seq"))
+        buf = buf AT_SEQUENCE "format " symtab[ns, name, NOKEY, ROOT_LEVEL, TAG_SEQFMT] TOK_NEWLINE
     return chop(buf)
 }
 
 
 function seq_destroy_ns(ns, name)
 {
-    delete namtab[ns, name, ROOT_LEVEL, "code"]
-    delete symtab[ns, name, EMPTY, ROOT_LEVEL, "incr"]
-    delete symtab[ns, name, EMPTY, ROOT_LEVEL, "init"]
-    delete symtab[ns, name, EMPTY, ROOT_LEVEL, "fmt"]
-    delete symtab[ns, name, EMPTY, ROOT_LEVEL, "seqval"]
+    delete namtab[ns, name, ROOT_LEVEL, TAG_CODE]
+    delete symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQINC]
+    delete symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQINI]
+    delete symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQFMT]
+    delete symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQVAL]
 }
 
 
 function seq_ll_read_ns(ns, name)
 {
-    return symtab[ns, name, EMPTY, ROOT_LEVEL, "seqval"]
+    return symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQVAL]
 }
 
 
 function seq_ll_write_ns(ns, name, new_val)
 {
-    return symtab[ns, name, EMPTY, ROOT_LEVEL, "seqval"] = new_val
+    return symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQVAL] = new_val
 }
 
 
 function seq_ll_incr_ns(ns, name, incr)
 {
     if (incr == EMPTY)
-        incr = symtab[ns, name, EMPTY, ROOT_LEVEL, "incr"]
-    symtab[ns, name, EMPTY, ROOT_LEVEL, "seqval"] += incr
+        incr = symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQINC]
+    symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQVAL] += incr
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
 
@@ -5281,11 +5344,11 @@ function seq_ll_incr_ns(ns, name, incr)
 #       @newcmd mycmd {X:integer}
 # This function will return a BLK_INVOC:
 #       blktab[blk, 0, "cmd_type"] = TYPE_USER
-#       blktab[blk, 0, "ns"] = "m2"
+#       blktab[blk, 0, TAG_NS] = "m2"
 #       blktab[blk, 0, "name"] = "mycmd"
 #       blktab[blk, 0, "level"] = 0
 #       blktab[blk, 0, "CODE?"] = TYPE_SYMBOL
-#       blktab[blk, 0, "sig_block"] = 25
+#       blktab[blk, 0, TAG_SIGBLK] = 25
 #       blktab[blk, 1, "arg_code"] = TYPE_SYMBOL FLAG_INTEGER
 #       blktab[blk, 1, "arg_name"] = "X"
 #       blktab[blk, 1, "arg_symval"] = "@FOO@"
@@ -5311,7 +5374,7 @@ function seq_ll_incr_ns(ns, name, incr)
 # The info[] array isn't used for much, we just use it to get the
 # namespace.  In the case of built-in commands, ns will be known to be
 # M2_SYSNS.  For a user command, the name will already have been looked
-# up, so info["ns"] will be populated.
+# up, so info[TAG_NS] will be populated.
 #
 # OLD:
 # Currently INVOCATION is assumed to be a string
@@ -5347,9 +5410,9 @@ function ppf__sig(sig_blk, e, pname,
 {
     if (e == 0)
         panic("(ppf__sig) sig_blk=" sig_blk ", e cannot be 0!")
-    pcode     = blktab[sig_blk, e, "pcode"] # may be blank, ok
-    defvalue  = blktab[sig_blk, e, "defvalue"]
-    tag       = blktab[sig_blk, e, "tag"]
+    pcode     = blktab[sig_blk, e, TAG_PCODE] # may be blank, ok
+    defvalue  = blktab[sig_blk, e, TAG_PDEFV]
+    tag       = blktab[sig_blk, e, TAG_PTAG]
     immediate = flag_1true_p(pcode, FLAG_IMMEDIATE)
 
     retval = pname  tag                 \
@@ -5367,7 +5430,7 @@ function ppf__signature(sig_blk, param_names,
     retval = EMPTY
     np = 0
     for (e = 1; e <= nsig; e++) {
-        pname = (blktab[sig_blk, e, "pcode"] != EMPTY) \
+        pname = (blktab[sig_blk, e, TAG_PCODE] != EMPTY) \
               ? param_names[++np] : EMPTY
         retval = retval ppf__sig(sig_blk, e, pname) TOK_SPACE
     }
@@ -5386,7 +5449,7 @@ function ppf__BLK_SIGNATURE(blknum,
     return sprintf("  valid   : %s\n" \
                    "  nsig    : %d\n" \
                    "  ppf     : %s",
-                   ppf__bool(blktab[blknum, 0, "blkvalid"]),
+                   ppf__bool(blktab[blknum, 0, TAG_BVALID]),
                    nsig,
                    ppf__signature(blknum, empty_param_names))
 }
@@ -5402,11 +5465,11 @@ function execute__invoc_user(invoc_block,
         return
     }
 
-    ns          = blktab[invoc_block, 0, "ns"]
+    ns          = blktab[invoc_block, 0, TAG_NS]
     name        = blktab[invoc_block, 0, "name"]
     invoc_level = blktab[invoc_block, 0, "level"]
     invoc_code  = blktab[invoc_block, 0, "code"]
-    invoc_line  = blktab[invoc_block, 0, "line"]
+    invoc_line  = blktab[invoc_block, 0, TAG_LINE]
 
     # See if it's a user command.  It may have been @undefine'd between
     # the time when the command was recorded (and findable) and now,
@@ -5421,13 +5484,13 @@ function execute__invoc_user(invoc_block,
     user_block = cmd_ll_read_ns(ns, name, level)
     dbg__print_block("xeq", 7, user_block, "(execute__invoc_user) user_block")
     dbg__print_block("xeq", 7, invoc_block, "(execute__invoc_user) invoc_block")
-    dbg__print_block("xeq", 7, blktab[user_block, 0, "body_block"], "(execute__invoc_user) body_block")
+    dbg__print_block("xeq", 7, blktab[user_block, 0, TAG_BDYBLK], "(execute__invoc_user) body_block")
 
     trace(TRACE_COMMAND, name, sprintf("[Execute] @%s invoc_block=%d", name, invoc_block))
     old_level = LEVEL()
-    stk_push(__me_stack, TOK_AT name)
+    stk__push(__me_stack, TOK_AT name)
     execute__invoc_user_body(user_block, invoc_block)
-    stk_pop(__me_stack)
+    stk__pop(__me_stack)
     if (LEVEL() != old_level)
         panic(sprintf("(execute__invoc_user) [%s] user_block=%d: Level mismatch; old_level=%d, LEVEL()=%d",
                       ME(), user_block, old_level, LEVEL()),
@@ -5439,15 +5502,15 @@ function execute__invoc_user_body(user_block, invoc_block,
                                   ns, nparam, xval, pcode, tag, type, agg_block, user_line)
 {
     block_type = blk_type(user_block)
-    user_line  = blktab[user_block, 0, "line"]
+    user_line  = blktab[user_block, 0, TAG_LINE]
     dbg__print("sig", 3, sprintf("(execute__invoc_user_body) START dstblk=%d, user_block=%d, invoc_block=%d, type=%s",
                                  DSTBLK(), user_block, invoc_block, ppf__1flag(block_type)))
     # dbg__print_block("cmd", 7, user_block, "(execute__invoc_user_body) user_block")
     if ((block_type != BLK_USER) ||
-        (blktab[user_block, 0, "blkvalid"] != TRUE))
+        (blktab[user_block, 0, TAG_BVALID] != TRUE))
         panic("(execute__invoc_user_body) Bad user_block config",
               EMPTY, user_line)
-    body_block = blktab[user_block, 0, "body_block"]
+    body_block = blktab[user_block, 0, TAG_BDYBLK]
     # dbg__print_block("cmd", 7, body_block, "(execute__invoc_user_body) body_block")
     # dbg__print_block("sig", 6, invoc_block, "(execute__invoc_user_body) invoc_block")
 
@@ -5457,7 +5520,7 @@ function execute__invoc_user_body(user_block, invoc_block,
     # will LOSE if a parameter has the same name as a global variable
     # due to namtab[] mismatch.
     split("", xval)
-    nparam = blktab[invoc_block, 0, "nparam"]
+    nparam = blktab[invoc_block, 0, TAG_NPARAM]
     zig__4load_xval(invoc_block, xval)
 
     # Always raise level (even if nparam == 0) because
@@ -5466,7 +5529,7 @@ function execute__invoc_user_body(user_block, invoc_block,
 
     # Instantiate parameters in the namespace specified
     # Also, do in terms of parameters
-    pns = blktab[invoc_block, 0, "ns"]
+    pns = blktab[invoc_block, 0, TAG_NS]
 
     # Make invoc_block's "narg" available to user-commands.  "nelem" is
     # already available through '@RPT_PARAM_NAME@' which returns the
@@ -5477,8 +5540,8 @@ function execute__invoc_user_body(user_block, invoc_block,
 
     for (i = 1; i <= nparam; i++) {
         dbg__print("sig", 8, "(execute__invoc_user_body) i=" i)
-        pname = blktab[invoc_block, i, "pname"]
-        type = first(pcode = blktab[invoc_block, i, "pcode"])
+        pname = blktab[invoc_block, i, TAG_PNAME]
+        type = first(pcode = blktab[invoc_block, i, TAG_PCODE])
 
         if (type == TYPE_SYMBOL) {
             if (flag_1true_p(pcode, FLAG_INTEGER))
@@ -5498,7 +5561,7 @@ function execute__invoc_user_body(user_block, invoc_block,
             agg_block = blk_new(BLK_AGG)
             dbg__print("parse", 5, sprintf("(execute__invoc_user_body) symtab[%s, '%s','',%d,'agg_block'] = %d",
                                          pns, pname, new_level, agg_block))
-            symtab[pns, pname, NOKEY, new_level, "agg_block"] = agg_block
+            symtab[pns, pname, NOKEY, new_level, TAG_AGGBLK] = agg_block
 
             for (j = 1; j <= blktab[invoc_block, 0, "nelem"]; j++) {
                 #print_stderr("(execute__invoc_user_body) BBBB: Setting agg_block[" agg_block "," j "] = xval[" i "," j "] == " xval[i, j])
@@ -5540,16 +5603,16 @@ function ppf__invoc(invoc_block,
     invoc_type = first(blktab[invoc_block, 0, "code"])
     if (invoc_type == TYPE_USER) {
         l = TOK_LBRACE; r = TOK_RBRACE
-        retval = retval blktab[invoc_block, 0, "ns"] TOK_NS_QUAL
+        retval = retval blktab[invoc_block, 0, TAG_NS] TOK_NS_QUAL
     } else if (invoc_type == TYPE_COMMAND) {
         l = TOK_SPACE; r = EMPTY
     } else
         panic("(ppf__invoc) Bad code: '" blktab[invoc_block, 0, "code"] "'")
     retval = retval blktab[invoc_block, 0, "name"]
 
-    nparam = blktab[invoc_block, 0, "nparam"]
+    nparam = blktab[invoc_block, 0, TAG_NPARAM]
     for (arg = 1; arg <= nparam; arg++) {
-        type = first(blktab[invoc_block, arg, "pcode"])
+        type = first(blktab[invoc_block, arg, TAG_PCODE])
         if (type == TYPE_SYMBOL)
             retval = retval l blktab[invoc_block, arg, "value"] r
         else if (type == TYPE_LIST)
@@ -5558,7 +5621,7 @@ function ppf__invoc(invoc_block,
         else
             panic("(ppf__invoc) very bad pcode: block=" invoc_block \
                   ", arg="    arg                                       \
-                  ", pcode='" blktab[invoc_block, arg, "pcode"] "'")
+                  ", pcode='" blktab[invoc_block, arg, TAG_PCODE] "'")
     }
 
     return retval
@@ -5567,12 +5630,12 @@ function ppf__invoc(invoc_block,
 function ppf__BLK_INVOC(blknum,
                         b, f, blk, val, tag, s, nparam, i)
 {
-    nparam = blktab[blknum, 0, "nparam"]
+    nparam = blktab[blknum, 0, TAG_NPARAM]
     s = sprintf("  nparam      : '%d'\n", nparam)
     for (i = 1; i <= nparam; i++)
         s = s sprintf("    Param %d %s [%s]='%s'\n",
-                      i, blktab[blknum, i, "pname"],
-                      ppf__allflags(blktab[blknum, i, "pcode"]),
+                      i, blktab[blknum, i, TAG_PNAME],
+                      ppf__allflags(blktab[blknum, i, TAG_PCODE]),
                       blktab[blknum, i, "value"])
 
     return chomp(s)
@@ -5640,11 +5703,11 @@ function ppf__BLK_INVOC(blknum,
 # INPUT/OUTPUT
 #       param : array, supplied by the caller.
 #               Keys:
-#                       param[0, "nparam"],
-#                       param[p, "pname"]
-#                       param[p, "pcode"]
-#                       param[p, "optional"]
-#                       param[p, "defvalue"]
+#                       param[0, TAG_NPARAM],
+#                       param[p, TAG_PNAME]
+#                       param[p, TAG_PCODE]
+#                       param[p, TAG_POPT]
+#                       param[p, TAG_PDEFV]
 #               Immediate is FLAG_IMMEDIATE in pcode
 #               There is no ``value'' -- look to an invoc block for that.
 #
@@ -5666,8 +5729,8 @@ function zig__1compile_signature(signature, param,
     # Initialize local arrays sig[] and param[]
     sig_block = ERROR
     split("", sig)
-    sig[0, "optional"] = sig[0, "repeating"] = FALSE
-    sig[0, "nparam"] = 0
+    sig[0, TAG_POPT] = sig[0, "repeating"] = FALSE
+    sig[0, TAG_NPARAM] = 0
 
     # FIXME: This doesn't work   { foo:string="a b c" ... }
     # We have to parse it ourselves for ="..." and ={...}
@@ -5692,7 +5755,7 @@ function zig__1compile_signature(signature, param,
             return FALSE
         # This sig is okay;
     }
-    sig[nsig+1, "tag"] = M2_SIG_END
+    sig[nsig+1, TAG_PTAG] = M2_SIG_END
 
     # 2. [OPTIONAL] See if sig is a duplicate of a known one; If so, set
     #    sig # = known, allow sig array to be GC'd
@@ -5701,8 +5764,8 @@ function zig__1compile_signature(signature, param,
         # warn("zig__1compile_signature) Hey now!  Found matching signature block " sig_block )
         #ppf__BLK_SIGNATURE(sig_block)
         #
-        param[0, "nparam"] = sig[0, "nparam"]
-        param[0, "sig_block"] = sig_block
+        param[0, TAG_NPARAM] = sig[0, TAG_NPARAM]
+        param[0, TAG_SIGBLK] = sig_block
         return sig_block
     }
 
@@ -5715,29 +5778,29 @@ function zig__1compile_signature(signature, param,
     blktab[sig_block, 0, "nsig"] = nsig
 
     for (i = 1; i <= nsig; i++) {
-        blktab[sig_block, i, "tag"]      = sig[i, "tag"]
-        blktab[sig_block, i, "pcode"]    = sig[i, "pcode"]
-        blktab[sig_block, i, "optional"] = sig[i, "optional"]
-        blktab[sig_block, i, "haseq"]    = sig[i, "haseq"]
-        blktab[sig_block, i, "defvalue"] = sig[i, "defvalue"]
+        blktab[sig_block, i, TAG_PTAG]      = sig[i, TAG_PTAG]
+        blktab[sig_block, i, TAG_PCODE]    = sig[i, TAG_PCODE]
+        blktab[sig_block, i, TAG_POPT] = sig[i, TAG_POPT]
+        blktab[sig_block, i, TAG_PHASEQ]    = sig[i, TAG_PHASEQ]
+        blktab[sig_block, i, TAG_PDEFV] = sig[i, TAG_PDEFV]
 
         if (debugging_enabled_p()) {
-            print_stderr(sprintf("[5497] blktab[%d,%d,%s]=%s",   sig_block, i, "tag",      sig[i, "tag"]))
-            print_stderr(sprintf("[5498] blktab[%d,%d,%s]=%s",   sig_block, i, "pcode",    sig[i, "pcode"] ? ppf__allflags(sig[i, "pcode"]) : "''"))
-            print_stderr(sprintf("[5499] blktab[%d,%d,%s]=%s",   sig_block, i, "optional", ppf__bool(sig[i, "optional"])))
-            print_stderr(sprintf("[5500] blktab[%d,%d,%s]=%s",   sig_block, i, "haseq",    ppf__bool(sig[i, "haseq"])))
-            print_stderr(sprintf("[5501] blktab[%d,%d,%s]='%s'", sig_block, i, "defvalue", sig[i, "defvalue"]))
+            print_stderr(sprintf("[5497] blktab[%d,%d,%s]=%s",   sig_block, i, TAG_PTAG,      sig[i, TAG_PTAG]))
+            print_stderr(sprintf("[5498] blktab[%d,%d,%s]=%s",   sig_block, i, TAG_PCODE,    sig[i, TAG_PCODE] ? ppf__allflags(sig[i, TAG_PCODE]) : "''"))
+            print_stderr(sprintf("[5499] blktab[%d,%d,%s]=%s",   sig_block, i, TAG_POPT, ppf__bool(sig[i, TAG_POPT])))
+            print_stderr(sprintf("[5500] blktab[%d,%d,%s]=%s",   sig_block, i, TAG_PHASEQ,    ppf__bool(sig[i, TAG_PHASEQ])))
+            print_stderr(sprintf("[5501] blktab[%d,%d,%s]='%s'", sig_block, i, TAG_PDEFV, sig[i, TAG_PDEFV]))
         }
     }
     # Store a hidden, totally undocumented marker tag.
-    blktab[sig_block, nsig+1, "tag"] = sig[nsig+1, "tag"] # M2_SIG_END
+    blktab[sig_block, nsig+1, TAG_PTAG] = sig[nsig+1, TAG_PTAG] # M2_SIG_END
 
     # 3. Create new BLK_PARAMETER (since signature is okay)
     #    We cannot re-use parameter blocks (like we can for signature
     #    blocks) because sig blocks are nameless, whereas parameter
     #    blocks have differing parameters names for the same sig.
-    param[0, "nparam"] = sig[0, "nparam"]
-    param[0, "sig_block"] = sig_block
+    param[0, TAG_NPARAM] = sig[0, TAG_NPARAM]
+    param[0, TAG_SIGBLK] = sig_block
     return sig_block
 }
 
@@ -5763,11 +5826,11 @@ function zig__11process_element(sig, param, e, elem,
     }
     # Track if an = is found so we can tell if an explicit default value
     # was given, or whether the default for its type should be used.
-    sig[e, "haseq"] = FALSE
+    sig[e, TAG_PHASEQ] = FALSE
     if (match(elem, /=.*$/)) {
         eq = index(elem, "=")
-        sig[0, "optional"] = sig[e, "haseq"] = TRUE
-        sig[e, "defvalue"] = substr(elem, eq + 1)
+        sig[0, TAG_POPT] = sig[e, TAG_PHASEQ] = TRUE
+        sig[e, TAG_PDEFV] = substr(elem, eq + 1)
         elem = substr(elem, 1, eq - 1)
     }
 
@@ -5802,12 +5865,12 @@ function zig__11process_element(sig, param, e, elem,
 
     if (tag == ":optional") {
         # Relax
-        # if (sig[0, "optional"] == TRUE) {
+        # if (sig[0, TAG_POPT] == TRUE) {
         #     msg__add(":optional cannot be repeated")
         #     return FALSE
         # }
         dbg__print("zig", 7, sprintf("[:optional TRUE] Setting sig[0, 'optional'] := TRUE"))
-        sig[0, "optional"] = TRUE
+        sig[0, TAG_POPT] = TRUE
     }
     if (tag == ":repeat") {
         if (sig[0, "repeating"]) {
@@ -5817,7 +5880,7 @@ function zig__11process_element(sig, param, e, elem,
         sig[0, "repeating"] = TRUE
     }
 
-    sig[e, "tag"]  = tag
+    sig[e, TAG_PTAG]  = tag
 
     # Compute the sig "code", a TYPE and optional FLAG(s) which describe
     # the sig.  There may be combinations here that would not be valid
@@ -5846,31 +5909,31 @@ function zig__11process_element(sig, param, e, elem,
 
     if (immediate)
         code = code FLAG_IMMEDIATE
-    sig[e, "pcode"] = code
+    sig[e, TAG_PCODE] = code
 
-    if (! sig[e, "haseq"])
-        sig[e, "defvalue"] = type_defvalue
+    if (! sig[e, TAG_PHASEQ])
+        sig[e, TAG_PDEFV] = type_defvalue
 
     if (__tagtab[tag] == 0) {
         # Non-consuming sig
         dbg__print("sig", 5, sprintf("(zig__11process_element) Sig #%d, '<noname> (<nocode>) Opt=%s, DefV='%s'",
-                             e, ppf__bool(sig[e, "optional"]), sig[e, "defvalue"]))
+                             e, ppf__bool(sig[e, TAG_POPT]), sig[e, TAG_PDEFV]))
         if (!emptyp(name))
             error("Sig type " tag " may not be named")
 
     } else if (__tagtab[tag] == 1) {
         # Consuming sig
-        np = ++sig[0, "nparam"]
+        np = ++sig[0, TAG_NPARAM]
         # print_stderr(sprintf("%d: Setting param[%d,'pname'] := '%s'",
         #                      5645, np, name))
-        param[np, "pname"] = name
-        param[np, "pcode"] = code
-        param[np, "tag"]   = tag
+        param[np, TAG_PNAME] = name
+        param[np, TAG_PCODE] = code
+        param[np, TAG_PTAG]   = tag
         # There is no param[np, "immediate"] -- that's code FLAG_IMMEDIATE
-        param[np, "optional"] = sig[0, "optional"]
-        param[np, "defvalue"] = sig[e, "defvalue"]
+        param[np, TAG_POPT] = sig[0, TAG_POPT]
+        param[np, TAG_PDEFV] = sig[e, TAG_PDEFV]
         dbg__print("sig", 5, sprintf("(zig__11process_element) Sig #%d, Parameter #%d '%s' (%s) Opt=%s, DefV='%s'",
-                                      e, np, name, ppf__allflags(code), ppf__bool(sig[0, "optional"]), sig[e, "defvalue"]))
+                                      e, np, name, ppf__allflags(code), ppf__bool(sig[0, TAG_POPT]), sig[e, TAG_PDEFV]))
     }
     return TRUE
 }
@@ -5882,7 +5945,7 @@ function zig__12find_existing_signature(sig,
     # hidden ":__end__" tag also matches.
     nsig = sig[0, "nsig"]
     for (b = 1; b <= __block_cnt; b++) {
-        if (blktab[b, 0, "type"] != BLK_SIGNATURE)
+        if (blktab[b, 0, TAG_TYPE] != BLK_SIGNATURE)
             continue
         if (blktab[b, 0, "nsig"] != nsig)
             continue
@@ -5895,16 +5958,16 @@ function zig__12find_existing_signature(sig,
 
 function zig__13signatures_match_p(b, sig, s, nsig)
 {
-    if (blktab[b, s, "tag"]      != sig[s, "tag"]      ||
-        blktab[b, s, "pcode"]    != sig[s, "pcode"]    ||
-        blktab[b, s, "optional"] != sig[s, "optional"] ||
-        blktab[b, s, "defvalue"] != sig[s, "defvalue"])
+    if (blktab[b, s, TAG_PTAG]      != sig[s, TAG_PTAG]      ||
+        blktab[b, s, TAG_PCODE]    != sig[s, TAG_PCODE]    ||
+        blktab[b, s, TAG_POPT] != sig[s, TAG_POPT] ||
+        blktab[b, s, TAG_PDEFV] != sig[s, TAG_PDEFV])
         return FALSE
 
     # If last sig, check end marker
     return (s == nsig) ? \
-        blktab[b, s+1, "tag"] == M2_SIG_END &&
-           sig[   s+1, "tag"] == M2_SIG_END \
+        blktab[b, s+1, TAG_PTAG] == M2_SIG_END &&
+           sig[   s+1, TAG_PTAG] == M2_SIG_END \
         : zig__13signatures_match_p(b, sig, s+1, nsig)
 }
 
@@ -5916,7 +5979,7 @@ function zig__2parse_invocation(INVOCATION, info,
                                 invoc_block, invoc)
 {
     split("", invoc)
-    invoc["nparam"] = 0
+    invoc[TAG_NPARAM] = 0
     invoc["remaining"] = invoc["urtext"] = INVOCATION
     dbg__print("sig", 4, "(zig__2parse_invocation) BEGIN; INVOCATION='" INVOCATION "'")
     if (! zig__21validate_invocation(invoc, info)) {
@@ -5933,7 +5996,7 @@ function zig__2parse_invocation(INVOCATION, info,
 function zig__21validate_invocation(invoc, info,
                                     okay)
 {
-    invoc["ns"]    = info__get(info, "ns")
+    invoc[TAG_NS]    = info__get(info, TAG_NS)
     invoc["name"]  = info__get(info, "name")
     invoc["code"]  = info__get(info, "code") # TYPE_{COMMAND,USER,FUNCTION}
     invoc["level"] = info__get(info, "level")
@@ -5958,42 +6021,42 @@ function zig__21validate_invocation(invoc, info,
 function zig__22load_parameters(invoc, info,
                               ns, name, level, type, user_block, nparam, i, sig_block)
 {
-    ns    = info__get(info, "ns")
+    ns    = info__get(info, TAG_NS)
     name  = info__get(info, "name")
     level = info__get(info, "level")
-    type  = info__get(info, "type")
+    type  = info__type(info)
 
     if (type == TYPE_USER) {
         # get parameters from user_block
         user_block = cmd_ll_read_ns(ns, name, level)
-        nparam = blktab[user_block, 0, "nparam"]
-        sig_block = blktab[user_block, 0, "sig_block"]
+        nparam = blktab[user_block, 0, TAG_NPARAM]
+        sig_block = blktab[user_block, 0, TAG_SIGBLK]
     } else if (type == TYPE_COMMAND || type == TYPE_FUNCTION) {
         # get parameters from namtab
         level = ROOT_LEVEL
-        nparam = namtab[ns, name, level, "nparam"]
-        sig_block = namtab[ns, name, level, "sig_block"]
+        nparam = namtab[ns, name, level, TAG_NPARAM]
+        sig_block = namtab[ns, name, level, TAG_SIGBLK]
     } else
         panic("(zig__22load_parameters) Bad type " type)
 
-    invoc["nparam"] = nparam
-    invoc["sig_block"] = sig_block
+    invoc[TAG_NPARAM] = nparam
+    invoc[TAG_SIGBLK] = sig_block
     for (i = 1; i <= nparam; i++) {
-        invoc["param", i, "pname"] = \
-            (type == TYPE_USER) ? blktab[user_block, i, "pname"] \
-            : namtab[ns, name, level, "P", i, "pname"]
-        invoc["param", i, "pcode"] = \
-            (type == TYPE_USER) ? blktab[user_block, i, "pcode"] \
-            : namtab[ns, name, level, "P", i, "pcode"]
-        invoc["param", i, "tag"] = \
-            (type == TYPE_USER) ? blktab[user_block, i, "tag"] \
-            : namtab[ns, name, level, "P", i, "tag"]
-        invoc["param", i, "optional"] = \
-            (type == TYPE_USER) ? blktab[user_block, i, "optional"] \
-            : namtab[ns, name, level, "P", i, "optional"]
-        invoc["param", i, "defvalue"] = \
-            (type == TYPE_USER) ? blktab[user_block, i, "defvalue"] \
-            : namtab[ns, name, level, "P", i, "defvalue"]
+        invoc["param", i, TAG_PNAME] = \
+            (type == TYPE_USER) ? blktab[user_block, i, TAG_PNAME] \
+            : namtab[ns, name, level, "P", i, TAG_PNAME]
+        invoc["param", i, TAG_PCODE] = \
+            (type == TYPE_USER) ? blktab[user_block, i, TAG_PCODE] \
+            : namtab[ns, name, level, "P", i, TAG_PCODE]
+        invoc["param", i, TAG_PTAG] = \
+            (type == TYPE_USER) ? blktab[user_block, i, TAG_PTAG] \
+            : namtab[ns, name, level, "P", i, TAG_PTAG]
+        invoc["param", i, TAG_POPT] = \
+            (type == TYPE_USER) ? blktab[user_block, i, TAG_POPT] \
+            : namtab[ns, name, level, "P", i, TAG_POPT]
+        invoc["param", i, TAG_PDEFV] = \
+            (type == TYPE_USER) ? blktab[user_block, i, TAG_PDEFV] \
+            : namtab[ns, name, level, "P", i, TAG_PDEFV]
     }
 }
 
@@ -6006,7 +6069,7 @@ function zig__23validate_preconditions(invoc,
         return FALSE
     }
     invoc["remaining"] = rest(invoc["remaining"])
-    nslen = length(ns = invoc["ns"]); namelen = length(name = invoc["name"])
+    nslen = length(ns = invoc[TAG_NS]); namelen = length(name = invoc["name"])
     _len = nslen + 2 + namelen
     if (substr(invoc["remaining"], 1, _len) == ns TOK_NS_QUAL name)
         np = _len + 1
@@ -6041,10 +6104,10 @@ function zig__24validate_parameters(invoc,
                                   nparam, i, val, pcode, tag, ptype, opt)
 {
     invoc["narg"] = 0
-    nparam = invoc["nparam"]
+    nparam = invoc[TAG_NPARAM]
     dbg__print("zig", 5, "(zig__24validate_parameters) nparam=" nparam)
     for (i = 1; i <= nparam; i++) {
-        tag = invoc["param", i, "tag"]
+        tag = invoc["param", i, TAG_PTAG]
         if (tag == ":rest" || tag == ":filename") {
             if (! emptyp(invoc["remaining"])) {
                 # :rest/:filename consumes the remaining arg(s) as a single value
@@ -6052,20 +6115,20 @@ function zig__24validate_parameters(invoc,
                 invoc["narg"]++
                 invoc["remaining"] = EMPTY
             } else {
-                if (! invoc["param", i, "optional"]) {
-                    msg__add(TOK_AT invoc["ns"] TOK_NS_QUAL invoc["name"] \
-                             ": Parameter '" invoc["param", i, "pname"] "': Missing argument")
+                if (! invoc["param", i, TAG_POPT]) {
+                    msg__add(TOK_AT invoc[TAG_NS] TOK_NS_QUAL invoc["name"] \
+                             ": Parameter '" invoc["param", i, TAG_PNAME] "': Missing argument")
                     return FALSE
                 }
-                val = invoc["param", i, "value"] = invoc["param", i, "defvalue"]
+                val = invoc["param", i, "value"] = invoc["param", i, TAG_PDEFV]
             }
 
         } else {
             if (zig__get_next_arg(invoc)) {
-                ptype = first(invoc["param", i, "pcode"])
+                ptype = first(invoc["param", i, TAG_PCODE])
                 invoc["narg"]++
                 # print_stderr(sprintf("(zig__24validate_parameters) i=%d, ptype=%s, invoc['curr_arg'] = '%s'",
-                #                      i, ppf__allflags(invoc["param", i, "pcode"]), invoc["curr_arg"]))
+                #                      i, ppf__allflags(invoc["param", i, TAG_PCODE]), invoc["curr_arg"]))
 
                 if (ptype == TYPE_SYMBOL) {
                     val = invoc["param", i, "value"] = invoc["curr_arg"]
@@ -6087,26 +6150,26 @@ function zig__24validate_parameters(invoc,
                     return TRUE
 
                 } else {
-                    panic("(zig__24validate_parameters) Very bad pcode: " invoc["param", i, "pcode"])
+                    panic("(zig__24validate_parameters) Very bad pcode: " invoc["param", i, TAG_PCODE])
                 }
             } else {
-                if (! invoc["param", i, "optional"]) {
-                    msg__add(TOK_AT invoc["ns"] TOK_NS_QUAL invoc["name"] \
-                             ": Parameter '" invoc["param", i, "pname"] "': Missing argument")
+                if (! invoc["param", i, TAG_POPT]) {
+                    msg__add(TOK_AT invoc[TAG_NS] TOK_NS_QUAL invoc["name"] \
+                             ": Parameter '" invoc["param", i, TAG_PNAME] "': Missing argument")
                     return FALSE
                 }
-                val = invoc["param", i, "value"] = invoc["param", i, "defvalue"]
+                val = invoc["param", i, "value"] = invoc["param", i, TAG_PDEFV]
             }
         }
         # TODO Still need to do sanity checks
         # TODO And pass regexp (if immediate)
-        pcode = invoc["param", i, "pcode"]
+        pcode = invoc["param", i, TAG_PCODE]
         if (flag_1true_p(pcode, FLAG_IMMEDIATE) &&
             (tag == ":integer" || tag == ":float" || tag == "lval" || tag == ":name") &&
             ( val && val !~ __regexp[tag] ||
-             !val && !invoc["param", i, "optional"]))
+             !val && !invoc["param", i, TAG_POPT]))
             error(sprintf("Parameter %s [parse] value '%s' does not look like a %s",
-                          invoc["param", i, "pname"], val, tag))
+                          invoc["param", i, TAG_PNAME], val, tag))
 
         dbg__print("zig", 5, sprintf("invoc['param', %d, 'value'] = '%s'",
                              i, invoc["curr_arg"]))
@@ -6182,23 +6245,23 @@ function zig__get_next_arg(invoc,
 function zig__22load_blktab(invoc, invoc_blk,
                             i, j, pcode, type, np, cnt)
 {
-    blktab[invoc_blk, 0, "ns"]        = invoc["ns"]
+    blktab[invoc_blk, 0, TAG_NS]        = invoc[TAG_NS]
     blktab[invoc_blk, 0, "name"]      = invoc["name"]
     blktab[invoc_blk, 0, "code"]      = invoc["code"]
     blktab[invoc_blk, 0, "level"]     = invoc["level"]
-    blktab[invoc_blk, 0, "line"]      = invoc["line"]
-    blktab[invoc_blk, 0, "nparam"]    = invoc["nparam"]
+    blktab[invoc_blk, 0, TAG_LINE]      = invoc[TAG_LINE]
+    blktab[invoc_blk, 0, TAG_NPARAM]    = invoc[TAG_NPARAM]
     blktab[invoc_blk, 0, "narg"]      = invoc["narg"]
     blktab[invoc_blk, 0, "nelem"]     = invoc["nelem"]
-    blktab[invoc_blk, 0, "sig_block"] = invoc["sig_block"]
-    for (i = 1; i <= invoc["nparam"]; i++) {
+    blktab[invoc_blk, 0, TAG_SIGBLK] = invoc[TAG_SIGBLK]
+    for (i = 1; i <= invoc[TAG_NPARAM]; i++) {
         dbg__print("sig", 6, sprintf("(zig__22load_blktab) in loop, i=%d, name=%s, pcode='%s'",
-                                     i, invoc["param", i, "pname"], invoc["param", i, "pcode"]))
-        blktab[invoc_blk, i, "pname"] = invoc["param", i, "pname"]
-        blktab[invoc_blk, i, "pcode"] = invoc["param", i, "pcode"]
-        blktab[invoc_blk, i, "optional"] = invoc["param", i, "optional"]
-        blktab[invoc_blk, i, "tag"]   = invoc["param", i, "tag"]
-        type = first(blktab[invoc_blk, i, "pcode"])
+                                     i, invoc["param", i, TAG_PNAME], invoc["param", i, TAG_PCODE]))
+        blktab[invoc_blk, i, TAG_PNAME] = invoc["param", i, TAG_PNAME]
+        blktab[invoc_blk, i, TAG_PCODE] = invoc["param", i, TAG_PCODE]
+        blktab[invoc_blk, i, TAG_POPT] = invoc["param", i, TAG_POPT]
+        blktab[invoc_blk, i, TAG_PTAG]   = invoc["param", i, TAG_PTAG]
+        type = first(blktab[invoc_blk, i, TAG_PCODE])
         if (type == TYPE_SYMBOL) {
             blktab[invoc_blk, i, "value"]   = invoc["param", i, "value"]
         } else if (type == TYPE_LIST) {
@@ -6217,11 +6280,11 @@ function zig__22load_blktab(invoc, invoc_blk,
 function zig__4load_xval(invoc_block, xval,
                          nparam, i, j, pcode, type)
 {
-    nparam = blktab[invoc_block, 0, "nparam"]
+    nparam = blktab[invoc_block, 0, TAG_NPARAM]
     for (i = 1; i <= nparam; i++) {
         dbg__print("sig", 7, sprintf("(zig__4load_xval) Before dosubs, param %d %s='%s'",
-                                     i, blktab[invoc_block, i, "pname"], blktab[invoc_block, i, "value"]))
-        pcode = blktab[invoc_block, i, "pcode"]
+                                     i, blktab[invoc_block, i, TAG_PNAME], blktab[invoc_block, i, "value"]))
+        pcode = blktab[invoc_block, i, TAG_PCODE]
         type = first(pcode)
 
         if (type == TYPE_SYMBOL) {
@@ -6229,34 +6292,34 @@ function zig__4load_xval(invoc_block, xval,
             if (flag_1true_p(pcode, FLAG_IMMEDIATE)) {
                 xval[i, 0] = blktab[invoc_block, i, "value"]
                 dbg__print("sig", 5, sprintf("(zig__4load_xval) xval[%d,0] %s='%s'",
-                                             i, blktab[invoc_block, i, "pname"], xval[i, 0]))
+                                             i, blktab[invoc_block, i, TAG_PNAME], xval[i, 0]))
                 continue
             }
 
             # These are normal, NON-immediate parameters
             xval[i, 0] = dosubs(blktab[invoc_block, i, "value"])
             # print_stderr(sprintf("(zig__4load_xval) P%d %s='%s'; tag='%s', type=%s",
-            #                      i, blktab[invoc_block, i, "pname"], xval[i, 0],
-            #                      blktab[invoc_block, i, "tag"], ppf__allflags(pcode)))
+            #                      i, blktab[invoc_block, i, TAG_PNAME], xval[i, 0],
+            #                      blktab[invoc_block, i, TAG_PTAG], ppf__allflags(pcode)))
             dbg__print("sig", 5, sprintf("(zig__4load_xval) xval[%d,0] %s='%s'",
-                                         i, blktab[invoc_block, i, "pname"], xval[i, 0]))
+                                         i, blktab[invoc_block, i, TAG_PNAME], xval[i, 0]))
 
-            if (xval[i, 0] == EMPTY && blktab[invoc_block, i, "optional"] == TRUE)
+            if (xval[i, 0] == EMPTY && blktab[invoc_block, i, TAG_POPT] == TRUE)
                 continue
 
             # TODO Check *_FLAG and maybe match regexp[:tag]
             if (flag_1true_p(pcode, FLAG_INTEGER)) {
                 if (xval[i, 0] !~ __regexp[":integer"])
                     error(sprintf("@%s%s: Parameter %s value '%s' is not an :integer",
-                                  (first(blktab[invoc_block, 0, "code"]) == TYPE_USER ? (blktab[invoc_block, 0, "ns"] TOK_NS_QUAL) : EMPTY),
-                                  blktab[invoc_block, 0, "name"], blktab[invoc_block, i, "pname"], xval[i, 0]))
+                                  (first(blktab[invoc_block, 0, "code"]) == TYPE_USER ? (blktab[invoc_block, 0, TAG_NS] TOK_NS_QUAL) : EMPTY),
+                                  blktab[invoc_block, 0, "name"], blktab[invoc_block, i, TAG_PNAME], xval[i, 0]))
             }
             # FLOAT, etc
             if (flag_1true_p(pcode, FLAG_FLOAT)) {
                 if (xval[i, 0] !~ __regexp[":float"])
                     error(sprintf("@%s%s: Parameter %s value '%s' is not a :float",
-                                  (first(blktab[invoc_block, 0, "code"]) == TYPE_USER ? (blktab[invoc_block, 0, "ns"] TOK_NS_QUAL) : EMPTY),
-                                  blktab[invoc_block, 0, "name"], blktab[invoc_block, i, "pname"], xval[i, 0]))
+                                  (first(blktab[invoc_block, 0, "code"]) == TYPE_USER ? (blktab[invoc_block, 0, TAG_NS] TOK_NS_QUAL) : EMPTY),
+                                  blktab[invoc_block, 0, "name"], blktab[invoc_block, i, TAG_PNAME], xval[i, 0]))
             }
 
         } else if (type == TYPE_LIST) {
@@ -6264,13 +6327,13 @@ function zig__4load_xval(invoc_block, xval,
                 if (flag_1true_p(pcode, FLAG_IMMEDIATE)) {
                     xval[i, j] = blktab[invoc_block, i, "elem", j]
                     dbg__print("sig", 5, sprintf("(execute__invoc_command) xval[%d,0] %s='%s'",
-                                                 i, blktab[invoc_block, i, "pname"], xval[i, 0]))
+                                                 i, blktab[invoc_block, i, TAG_PNAME], xval[i, 0]))
                     continue    # next elem
                 }
                 # Normal, non-immediate :repeat elements
                 xval[i, j] = dosubs(blktab[invoc_block, i, "elem", j])
                 dbg__print("sig", 5, sprintf("(execute__invoc_command) xval[%d,%d] %s='%s'",
-                                             i, j, blktab[invoc_block, i, "pname"], xval[i, j]))
+                                             i, j, blktab[invoc_block, i, TAG_PNAME], xval[i, j]))
             }
 
         } else
@@ -6288,101 +6351,120 @@ function zig__4load_xval(invoc_block, xval,
 #       - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 #
 #*****************************************************************************
-function stk_depth(stack)
+function stk__init(stack, name)
+{
+    stack[0] = 0
+    stack["name"]  = name
+    stack["min_size"] = 0
+}
+
+
+function stk__depth(stack)
 {
     return stack[0]
 }
 
 
-function stk_push(stack, new_elem,
+function stk__push(stack, new_elem,
                   siz)
 {
     if (stack["name"] == "source_stack")
         trace(TRACE_INPUT_FILE_CHG, EMPTY,
-              sprintf("[File Update] Input file now '%s'", blktab[new_elem, 0, "filename"]))
+              sprintf("[File Update] Input file now '%s'", blktab[new_elem, 0, TAG_FILNAM]))
     else if (stack["name"] == "stream_stack") {
         sys__write("__DIVNUM__", new_elem)
-        dbg__print("divert", 2, sprintf("(stk_push) __DIVNUM__ now %d", new_elem))
+        dbg__print("divert", 2, sprintf("(stk__push) __DIVNUM__ now %d", new_elem))
     }
 
     if (dbg__sys_level_p("stk", 5)) {
         siz = stack[0]
-        print_debugfile(sprintf("m2debug|(stk_push) %s[%d] := %s",
+        print_debugfile(sprintf("m2debug|(stk__push) %s[%d] := %s",
                                 stack["name"], siz+1, new_elem))
     }
     return stack[++stack[0]] = new_elem
 }
 
 
-function stk_empty_p(stack)
+function stk__empty_p(stack)
 {
-    return (stk_depth(stack) == 0)
+    return (stk__depth(stack) == 0)
 }
 
 
-function stk_top(stack)
+function stk__top(stack)
 {
-    if (stk_empty_p(stack))
-        panic("(stk_top) " stack["name"] ": Empty stack")
+    if (stk__empty_p(stack))
+        panic("(stk__top) " stack["name"] ": Empty stack")
     return stack[stack[0]]
 }
 
 
-function stk_replace_top(stack, new_elem)
+function stk__replace_top(stack, new_elem)
 {
-    if (stk_empty_p(stack))
-        panic("(stk_replace_top) " stack["name"] ": Empty stack")
+    if (stk__empty_p(stack))
+        panic("(stk__replace_top) " stack["name"] ": Empty stack")
     if (stack["name"] == "source_stack")
         trace(TRACE_INPUT_FILE_CHG, EMPTY,
-              sprintf("[File Update] Input file now '%s'", blktab[new_elem, 0, "filename"]))
+              sprintf("[File Update] Input file now '%s'", blktab[new_elem, 0, TAG_FILNAM]))
     else if (stack["name"] == "stream_stack") {
         sys__write("__DIVNUM__", new_elem)
-        dbg__print("divert", 2, sprintf("(stk_replace_top) __DIVNUM__ now %d", new_elem))
+        dbg__print("divert", 2, sprintf("(stk__replace_top) __DIVNUM__ now %d", new_elem))
     }
     if (dbg__sys_level_p("stk", 5))
-        print_debugfile(sprintf("m2debug|(stk_replace_top) %s[%d] := %s",
+        print_debugfile(sprintf("m2debug|(stk__replace_top) %s[%d] := %s",
                                 stack["name"], stack[0], new_elem))
     return stack[stack[0]] = new_elem
 }
 
 
-function stk_pop(stack,
+# 1. !stk__empty_p(stack)
+# 2. ["min_size"] is ignored
+# 3. Ensure no special handling (source&stream stacks)
+function stk__ll_pop(stack,
+                     old_top)
+{
+    old_top = stack[stack[0]--]
+    return old_top
+}
+
+function stk__pop(stack,
                  old_top, new_top, siz, stkname)
 {
     stkname = stack["name"]
-    if (stk_empty_p(stack))
-        panic("(stk_pop) " stkname ": Empty stack")
+    if (stk__empty_p(stack))
+        panic("(stk__pop) " stkname ": Empty stack")
     siz = stack[0]
-    old_top = stack[stack[0]--]
-    # You may think the LHS clause is redundant due to the stk_empty_p() check above;
+    if (siz <= stack["min_size"])
+        panic("(stk__pop) " stkname ": Pop would reduce size below min " stack["min_size"])
+    old_top = stk__ll_pop(stack) # stack[stack[0]--]
+    # You may think the LHS clause is redundant due to the stk__empty_p() check above;
     # however, have having it here is required to keep "make lint" happy.
-    if (!stk_empty_p(stack) && stack["name"] == "source_stack") {
-        new_top = stk_top(stack)
+    if (!stk__empty_p(stack) && stack["name"] == "source_stack") {
+        new_top = stk__top(stack)
         trace(TRACE_INPUT_FILE_CHG, EMPTY,
-              sprintf("[File Update] Input file now '%s'", blktab[new_top, 0, "filename"]))
+              sprintf("[File Update] Input file now '%s'", blktab[new_top, 0, TAG_FILNAM]))
     } else if (stkname == "stream_stack") {
-        new_top = stk_empty_p(stack) ? DISCARD : stk_top(stack)
+        new_top = stk__empty_p(stack) ? DISCARD : stk__top(stack)
         sys__write("__DIVNUM__", new_top)
-        dbg__print("divert", 2, sprintf("(stk_pop) __DIVNUM__ now %d", new_top))
+        dbg__print("divert", 2, sprintf("(stk__pop) __DIVNUM__ now %d", new_top))
     }
 
     if (dbg__sys_level_p("stk", 5)) {
-        print_debugfile(sprintf("m2debug|(stk_pop) %s[%d] => %s",
+        print_debugfile(sprintf("m2debug|(stk__pop) %s[%d] => %s",
                                 stkname, siz, old_top))
     }
     return old_top
 }
 
 
-function stk_push_2nd(stack, elem,
-                      stkname, top)
+function stk__push_2nd(stack, elem,
+                       top)
 {
-    stkname = stack["name"]
-    if (stk_empty_p(stack))
-        panic("(stk_push_2nd) " stkname ": Empty stack")
-    top = stk_pop(stack)
-    stk_push(stack, elem)
-    stk_push(stack, top)
+    if (stk__empty_p(stack))
+        panic("(stk__push_2nd) " stack["name"] ": Empty stack")
+    top = stk__ll_pop(stack)
+    stk__push(stack, elem)
+    stk__push(stack, top)
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
 
@@ -6477,7 +6559,7 @@ function undivert(stream,
     if (blk_type(divblk) != BLK_AGG)
         panic(sprintf("(undivert) Block %d has type %s, not AGG",
                       divblk, ppf__1flag(blk_type(stream))))
-    if ((count = blktab[divblk, 0, "count"]) > 0) {
+    if ((count = blktab[divblk, 0, TAG_COUNT]) > 0) {
         # It is required to clear the stream immediately after undiverting.
         # This is to prevent
         #        @undivert N
@@ -6525,7 +6607,7 @@ function undivert_to_file(stream, file,
     if (blk_type(divblk) != BLK_AGG)
         panic(sprintf("(undivert_to_file) Block %d has type %s, not AGG",
                       divblk, ppf__1flag(blk_type(divblk))))
-    if ((count = blktab[divblk, 0, "count"]) > 0) {
+    if ((count = blktab[divblk, 0, TAG_COUNT]) > 0) {
         ship_out_to_file(divblk, file)
         cleardivert(stream)
     }
@@ -6549,14 +6631,14 @@ function cleardivert(stream,
     if (blk_type(divblk) != BLK_AGG)
         panic(sprintf("(cleardivert) Block %d has type %s, not AGG",
                       divblk, ppf__1flag(blk_type(divblk))))
-    if ((count = blktab[divblk, 0, "count"]) > 0) {
-        offset = blktab[divblk, 0, "offset"]
+    if ((count = blktab[divblk, 0, TAG_COUNT]) > 0) {
+        offset = blktab[divblk, 0, TAG_OFFSET]
         for (i = 1; i <= count; i++) {
-            delete blktab[divblk, i+offset, "slot_type"]
-            delete blktab[divblk, i+offset, "slot_value"]
+            delete blktab[divblk, i+offset, TAG_SLTYPE]
+            delete blktab[divblk, i+offset, TAG_SLVAL]
         }
-        blktab[divblk, 0, "count"] = 0
-        blktab[divblk, 0, "offset"] = 0
+        blktab[divblk, 0, TAG_COUNT] = 0
+        blktab[divblk, 0, TAG_OFFSET] = 0
     }
 }
 
@@ -6619,8 +6701,8 @@ function sym_deferred_symbol(name, code, deferred_prog, deferred_arg,
     nam_ll_write_ns(M2_SYSNS, name, level, code)
     # It has no symbol value (yet), but we do store the two args in the
     # symbol table
-    symtab[M2_SYSNS, name, NOKEY, level, "deferred_prog"] = deferred_prog
-    symtab[M2_SYSNS, name, NOKEY, level, "deferred_arg"]  = deferred_arg
+    symtab[M2_SYSNS, name, NOKEY, level, TAG_DEFPRG] = deferred_prog
+    symtab[M2_SYSNS, name, NOKEY, level, TAG_DEFARG]  = deferred_arg
 }
 
 
@@ -6635,18 +6717,18 @@ function sym_destroy_ns(ns, name, key, level)
     # Error if nam_system_p(name)
     # isArray ::= Cond: name is array T/F
     # hasBrackets ::= Cond: sym has name[key] syntax T/F
-    # if  isArray &&  hasBrackets       delete symtab[ns, name, key, level, "symval"]
+    # if  isArray &&  hasBrackets       delete symtab[ns, name, key, level, TAG_SYMVAL]
     # if  isArray && !hasBrackets       delete every symtab entry for key; delete namtab entry
     # if !isArray &&  hasBrackets       syntax error: NAME is not an array and cannot be deindexed
-    # if !isArray && !hasBrackets       (normal symbol) delete symtab[ns, name, NOKEY, level, "symval"];
+    # if !isArray && !hasBrackets       (normal symbol) delete symtab[ns, name, NOKEY, level, TAG_SYMVAL];
     #                                   delete namtab[ns, name]
-    delete namtab[ns, name, level, "code"]
+    delete namtab[ns, name, level, TAG_CODE]
     trace(TRACE_SYMBOL_READ_WRITE, name,
           sprintf("[Symbol Delete] %s::%s (lev=%d)", ns, name, level))
-    delete symtab[ns, name, key, level, "agg_block"]
-    delete symtab[ns, name, key, level, "deferred_arg"]
-    delete symtab[ns, name, key, level, "deferred_prog"]
-    delete symtab[ns, name, key, level, "symval"]
+    delete symtab[ns, name, key, level, TAG_AGGBLK]
+    delete symtab[ns, name, key, level, TAG_DEFARG]
+    delete symtab[ns, name, key, level, TAG_DEFPRG]
+    delete symtab[ns, name, key, level, TAG_SYMVAL]
 }
 
 
@@ -6678,14 +6760,14 @@ function sym_purge(ns, level,
         if (pns == ns && plevel >= level) {
             if (double_underscores_p(pname))
                 continue
-            if (ptag == "user_block") {
+            if (ptag == TAG_USRBLK) {
                 cmd_del_list[symtab[pns, pname, pkey, plevel, ptag]] = TRUE
                 sym_del_list[pns, pname, pkey, plevel, ptag] = TRUE
-            } else if (ptag == "agg_block") {
+            } else if (ptag == TAG_AGGBLK) {
                 blk_master_delete(symtab[pns, pname, pkey, plevel, ptag])
                 sym_del_list[pns, pname, pkey, plevel, ptag] = TRUE
-            } else if (ptag == "symval" ||
-                       ptag == "deferred_arg" || ptag == "deferred_prog")
+            } else if (ptag == TAG_SYMVAL ||
+                       ptag == TAG_DEFARG || ptag == TAG_DEFPRG)
                 sym_del_list[pns, pname, pkey, plevel, ptag] = TRUE
             else
                 panic(sprintf("(sym_purge) Unsure: symtab[%s, '%s','%s',%d,'%s']",
@@ -6740,8 +6822,8 @@ function sym_deferred_define_now(sym,
         security_violation("(sym_deferred_define_now) Forbidden")
 
     code = nam_ll_read_ns(M2_SYSNS, sym, ROOT_LEVEL)
-    deferred_prog = symtab[M2_SYSNS, sym, NOKEY, ROOT_LEVEL, "deferred_prog"]
-    deferred_arg  = symtab[M2_SYSNS, sym, NOKEY, ROOT_LEVEL, "deferred_arg"]
+    deferred_prog = symtab[M2_SYSNS, sym, NOKEY, ROOT_LEVEL, TAG_DEFPRG]
+    deferred_arg  = symtab[M2_SYSNS, sym, NOKEY, ROOT_LEVEL, TAG_DEFARG]
 
     # Build the command to generate the output value, then store it in the symbol table
     cmdline = build_prog_cmdline(deferred_prog, deferred_arg, MODE_IO_CAPTURE)
@@ -6754,8 +6836,8 @@ function sym_deferred_define_now(sym,
 
     # Get rid of any trace of FLAG_DEFERRED
     nam_ll_write_ns(M2_SYSNS, sym, ROOT_LEVEL, flag_set_clear(code, EMPTY, FLAG_DEFERRED))
-    delete symtab[M2_SYSNS, sym, NOKEY, ROOT_LEVEL, "deferred_prog"]
-    delete symtab[M2_SYSNS, sym, NOKEY, ROOT_LEVEL, "deferred_arg"]
+    delete symtab[M2_SYSNS, sym, NOKEY, ROOT_LEVEL, TAG_DEFPRG]
+    delete symtab[M2_SYSNS, sym, NOKEY, ROOT_LEVEL, TAG_DEFARG]
 }
 
 
@@ -6830,13 +6912,13 @@ function info__defined_lev_p(info, level, type,
 {
     iname = info["name"]
     ikey  = info["key"]
-    ins   = info__get(info, "ns")
+    ins   = info__get(info, TAG_NS)
     dbg__print("sym", 5, sprintf("(info__defined_lev_p) isn=%s, iname='%s' START", ins, iname))
 
     if (type == TYPE_SYMBOL && sym_ll_in_ns(ins, iname, ikey, 0+level)) {
         dbg__print("sym", 5, sprintf("(info__defined_lev_p) END [%s,\"%s\",\"%s\",%d,\"symval\"] Found Symbol => TRUE", ins, iname, ikey, level))
         return TRUE
-    } else if (type == TYPE_USER && (ins, iname, ikey, 0+level, "user_block") in symtab) {
+    } else if (type == TYPE_USER && (ins, iname, ikey, 0+level, TAG_USRBLK) in symtab) {
         dbg__print("sym", 5, sprintf("(info__defined_lev_p) END [%s, \"%s\",\"%s\",%d,\"symval\"] Found Command => TRUE", ins, iname, ikey, level))
         return TRUE
     } else {
@@ -6896,21 +6978,21 @@ function syminfo_store(info, new_val,
             # Do scalar store
             ilevel = info["level"] = ROOT_LEVEL
             itype = icode = info["code"] = TYPE_SYMBOL
-            if ((ins = info__get(info, "ns")) == EMPTY) {
+            if ((ins = info__get(info, TAG_NS)) == EMPTY) {
                 warn("(syminfo_store) Empty ns, defaulting to " NS())
-                ins = info["ns"] = NS()
+                ins = info[TAG_NS] = NS()
             }
             nam_ll_write_ns(ins, iname, ilevel, icode)
             good = TRUE
             break # - - - - - - - - - - - - - - - - - - - - - - - - - -
         }
 
-        if ((ins = info__get(info, "ns")) == EMPTY)
+        if ((ins = info__get(info, TAG_NS)) == EMPTY)
             panic("(syminfo_store) ns must not be empty")
 
         # At this point we know nam__lookup() found *something* because
         # ilevel != NAME_NOT_FOUND
-        itype = info__get(info, "type")
+        itype = info__type(info)
         if (itype != TYPE_SYMBOL && itype != TYPE_LIST && itype != TYPE_ARRAY)
             error(sprintf("Name '%s' has type %s which is not valid here",
                           iname, ppf__1flag(itype)))
@@ -6952,7 +7034,7 @@ function syminfo_store(info, new_val,
         }
     } while (FALSE)
 
-    # Add entry:        symtab[NS, iname, ikey, ilevel, "symval"] = new_val
+    # Add entry:        symtab[NS, iname, ikey, ilevel, TAG_SYMVAL] = new_val
     if (good) {
         dbg__print("sym", 2, sprintf("(syminfo_store) code=%s [%s, \"%s\",\"%s\",%d,\"symval\"]=%s",
                                      ppf__allflags(itype), ins, iname, ikey, ilevel, new_val))
@@ -7000,17 +7082,17 @@ function sym_ll_read_ns(ns, name, key, level,
         if (name == "__NSPATH__") {
             # __NSPATH__ is not a real variable -- its value is
             # constructed on the fly by walking the namespace stack.
-            for (i = stk_depth(__ns_stack); i > 0; i--)
+            for (i = stk__depth(__ns_stack); i > 0; i--)
                 retval = retval  (!emptyp(retval) ? TOK_COLON : EMPTY)  __ns_stack[i]
             return retval
         } else
-            return symtab[M2_SYSNS, name, key, level, "symval"]
+            return symtab[M2_SYSNS, name, key, level, TAG_SYMVAL]
     }
 
     if (! sym_ll_in_ns(ns, name, key, level))
         panic(sprintf("(sym_ll_read_ns) symtab[%s, '%s','%s',%d,'symval'] does not exist",
                       ns, name, key, level))
-    retval = symtab[ns, name, key, level, "symval"]
+    retval = symtab[ns, name, key, level, TAG_SYMVAL]
 
     #print_stderr("ll_read: name='" name "'")
     if (! double_underscores_p(name))
@@ -7024,7 +7106,7 @@ function sym_ll_read_ns(ns, name, key, level,
 
 # Note - this only works for Symbol and Array[Key] checks.
 # (It *is* low level after all.)  More esoteric look-ups
-# like "deferred_prog" or such will have to be done manually.
+# like TAG_DEFPRG or such will have to be done manually.
 function sym_ll_in_ns(ns, name, key, level,
                       retval)
 {
@@ -7041,7 +7123,7 @@ function sym_ll_in_ns(ns, name, key, level,
               sprintf("[Env Var Exist?] %s => %s", name, ppf__bool(retval)))
         return retval
     }
-    return (ns, name, key, level, "symval") in symtab
+    return (ns, name, key, level, TAG_SYMVAL) in symtab
 }
 
 
@@ -7055,7 +7137,7 @@ function sym_ll_write_ns(ns, name, key, level, val)
     if (sys__in("__DBG__", "sym") &&
         sys__read("__DBG__", "sym") >= 5 &&
         !nam_system_p(name))
-         print_debugfile(sprintf("m2debug|(sym_ll_write_ns) symtab[%s, \"%s\", \"%s\", %d, \"symval\"] = %s",
+         print_debugfile(sprintf("m2debug|(sym_ll_write_ns) symtab[%s, \"%s\", \"%s\", %d, SYMVAL] = %s",
                                 ns, name, key, level, val))
 
     if (ns == M2_ENVNS) {
@@ -7095,7 +7177,7 @@ function sym_ll_write_ns(ns, name, key, level, val)
           sprintf("[Symbol Update] %s (lev=%d) := Val '%s'",
                   sprintf("%s::%s%s", ns, name, !emptyp(key) ? TOK_LBRACKET key TOK_RBRACKET : EMPTY),
                   level, val))
-    return symtab[ns, name, key, level, "symval"] = val
+    return symtab[ns, name, key, level, TAG_SYMVAL] = val
 }
 
 
@@ -7109,9 +7191,9 @@ function sym_ll_incr_ns(ns, name, key, level, incr)
     if (sys__in("__DBG__", "sym") &&
         sys__read("__DBG__", "sym") >= 5 &&
         !nam_system_p(name))
-        print_debugfile(sprintf("m2debug|(sym_ll_incr_ns) symtab[%s, \"%s\", \"%s\", %d, \"symval\"] += %d",
+        print_debugfile(sprintf("m2debug|(sym_ll_incr_ns) symtab[%s, \"%s\", \"%s\", %d, SYMVAL] += %d",
                              ns, name, key, level, incr))
-    return symtab[ns, name, key, level, "symval"] += incr
+    return symtab[ns, name, key, level, TAG_SYMVAL] += incr
 }
 
 
@@ -7151,12 +7233,12 @@ function lis__ll_incr_ns(ns, lis, idx, level, incr,
         print_debugfile(sprintf("m2debug|(lis__ll_incr) List %s[%s] (level %d) += %d",
                                 lis, idx, level, incr))
 
-    if (! ((ns, lis, NOKEY, level, "agg_block") in symtab))
+    if (! ((ns, lis, NOKEY, level, TAG_AGGBLK) in symtab))
         panic(sprintf("(lis__ll_incr) Could not find [%s, '%s','%s',%d,'agg_block'] in symtab",
                       ns, lis, NOKEY, level))
 
-    agg_block = symtab[ns, lis, NOKEY, level, "agg_block"]
-    count = blktab[agg_block, 0, "count"]+0
+    agg_block = symtab[ns, lis, NOKEY, level, TAG_AGGBLK]
+    count = blktab[agg_block, 0, TAG_COUNT]+0
     if (idx < 1 || idx > count)
         error(sprintf("(lis__ll_incr) Index out of bounds"))
 
@@ -7182,7 +7264,7 @@ function _syminfo_fetch(syminfo,
     iname = info__get(syminfo, "name")
     ikey  = info__get(syminfo, "key")
     level = info__get(syminfo, "level")
-    ins   = info__get(syminfo, "ns")
+    ins   = info__get(syminfo, TAG_NS)
     dbg__print("sym", 5, sprintf("(_syminfo_fetch) START; sym='%s'", iname))
 
     if (level == NAME_NOT_FOUND)
@@ -7199,7 +7281,7 @@ function _syminfo_fetch(syminfo,
     good = FALSE
 
     # 0. Sequences return their value
-    if (info__get(syminfo, "type") == TYPE_SEQUENCE) {
+    if (info__type(syminfo) == TYPE_SEQUENCE) {
         val = seq_ll_read_ns(ins, iname)
         dbg__print("sym", 2, sprintf("(_syminfo_fetch) END sym='%s', level=%d RETURNING %d",
                                      iname, level, val))
@@ -7253,12 +7335,12 @@ function _syminfo_fetch(syminfo,
         # Look up block
         if (!integerp(ikey))
             error(sprintf("(_syminfo_fetch) Block array indices must be integers"))
-        if (! ((ins, iname, NOKEY, level, "agg_block") in symtab))
+        if (! ((ins, iname, NOKEY, level, TAG_AGGBLK) in symtab))
             panic(sprintf("(_syminfo_fetch) Could not find [%s, '%s','%s',%d,'agg_block'] in symtab",
                           ins, iname, NOKEY, level))
 
-        agg_block = symtab[ins, iname, NOKEY, level, "agg_block"]
-        count = blktab[agg_block, 0, "count"]+0
+        agg_block = symtab[ins, iname, NOKEY, level, TAG_AGGBLK]
+        count = blktab[agg_block, 0, TAG_COUNT]+0
         if (ikey < 1 || ikey > count)
             error(sprintf("(_syminfo_fetch) Out of bounds"))
         # Make sure slot holds text
@@ -7314,8 +7396,8 @@ function syminfo_increment(info, incr,
     iname  = info__get(info, "name")
     ikey   = info__get(info, "key")
     ilevel = info__get(info, "level")
-    itype  = info__get(info, "type")
-    ins    = info__get(info, "ns")
+    itype  = info__type(info)
+    ins    = info__get(info, TAG_NS)
 
     if (itype == TYPE_LIST)
         lis__ll_incr_ns(ins, iname, ikey, ilevel, incr)
@@ -7377,9 +7459,9 @@ function sym_definition_ppf(sym,
 #         return TRUE
 #
 #     name = info__get(syminfo, "name")
-#     type = info__get(syminfo, "type")
+#     type = info__type(syminfo)
 #     if (type == TYPE_SYMBOL || type == TYPE_ARRAY || type == PTYPE_UNDEF || type == TYPE_SEQUENCE)
-#         return info__get(syminfo, "lexvalid") &&
+#         return info__get(syminfo, "lex_valid") &&
 #                !double_underscores_p(name) &&
 #                flag_allfalse_p(code, FLAG_READONLY FLAG_SYSTEM)
 #     else {
@@ -7834,14 +7916,14 @@ function parse__case(                case_block, preamble_block, pstat)
     $1 = ""
     $2 = nam__qualify($2)
     blktab[case_block, 0, "casevar"]        = $2
-    blktab[case_block, 0, "preamble_block"] = preamble_block
+    blktab[case_block, 0, TAG_PREBLK] = preamble_block
     blktab[case_block, 0, "seen_of"]        = FALSE
     blktab[case_block, 0, "seen_otherwise"] = FALSE
     blktab[case_block, 0, "seen_ensure"]    = FALSE
-    blktab[case_block, 0, "dstblk"]         = preamble_block
-    blktab[case_block, 0, "blkvalid"]       = FALSE
+    blktab[case_block, 0, TAG_DSTBLK]         = preamble_block
+    blktab[case_block, 0, TAG_BVALID]       = FALSE
     dbg__print_block("case", 7, case_block, "(parse__case) case_block")
-    stk_push(__parse_stack, case_block)
+    stk__push(__parse_stack, case_block)
 
     dbg__print("case", 5, "(parse__case) CALLING parse()")
     pstat = parse() # parse() should return after it encounters @endcase
@@ -7869,7 +7951,7 @@ function parse__of(                case_block, of_block, of_val, preamble_block)
                                   DSTBLK(), ppf__1flag(ATMODE()), $0))
     if (check_parse_stack(BLK_CASE) != ERR_OKAY)
         error("@of: Parse error: " ppf__msg())
-    case_block = stk_top(__parse_stack)
+    case_block = stk__top(__parse_stack)
     if (blktab[case_block, 0, "seen_otherwise"] ||
         blktab[case_block, 0, "seen_ensure"])
         error("@of: Unavailable after @otherwise or @ensure")
@@ -7879,11 +7961,11 @@ function parse__of(                case_block, of_block, of_val, preamble_block)
         # then re-use its agg block.
         if (blktab[case_block, 0, "seen_of"] == FALSE) {
             blktab[case_block, 0, "seen_of"] = TRUE
-            preamble_block = blktab[case_block, 0, "preamble_block"]
-            if (blktab[preamble_block, 0, "count"] == 0) {
+            preamble_block = blktab[case_block, 0, TAG_PREBLK]
+            if (blktab[preamble_block, 0, TAG_COUNT] == 0) {
                 of_block = preamble_block
                 # dstblk remains the same, value of preamble_block
-                blktab[case_block, 0, "preamble_block"] = 0
+                blktab[case_block, 0, TAG_PREBLK] = 0
                 break
             }
         }
@@ -7891,16 +7973,16 @@ function parse__of(                case_block, of_block, of_val, preamble_block)
         # We have seen at least one @of already since "seen_of" is True
         # at this point in execution time.  Its value (of_block) must be
         # the current dstblk.
-        of_block = blktab[case_block, 0, "dstblk"]
+        of_block = blktab[case_block, 0, TAG_DSTBLK]
 
         # See if it has code.  If not, this is another @of block that
         # wants to piggy-back, so *don't* change the of_block - just create
         # a new value.  But if there is code, then we want to start a new
         # @of branch entirely so we need to create a new block.
-        if (blktab[of_block, 0, "count"] > 0) {
+        if (blktab[of_block, 0, TAG_COUNT] > 0) {
             # Create a new block for the new Of branch and make it current.
             of_block = blk_new(BLK_AGG)
-            blktab[case_block, 0, "dstblk"] = of_block
+            blktab[case_block, 0, TAG_DSTBLK] = of_block
             lower_level()           # trigger name/symbol purge
             raise_level()
         }
@@ -7908,11 +7990,11 @@ function parse__of(                case_block, of_block, of_val, preamble_block)
 
     sub(/^@__m2__::of[ \t]+/, "")
     of_val = $0
-    if ((case_block, of_val, "of_block") in blktab)
+    if ((case_block, of_val, TAG_OFBLK) in blktab)
         error(sprintf("@of: Duplicate values not allowed%s",
                       VERBOSE() ? TOK_NEWLINE $0 : EMPTY))
 
-    blktab[case_block, of_val, "of_block"] = of_block
+    blktab[case_block, of_val, TAG_OFBLK] = of_block
 }
 
 
@@ -7931,7 +8013,7 @@ function parse__otherwise(                case_block, otherwise_block)
                                DSTBLK(), ppf__1flag(ATMODE())))
     if (check_parse_stack(BLK_CASE) != ERR_OKAY)
         error("@otherwise: Parse error: " ppf__msg())
-    case_block = stk_top(__parse_stack)
+    case_block = stk__top(__parse_stack)
     if (blktab[case_block, 0, "seen_ensure"] ||
         blktab[case_block, 0, "seen_otherwise"])
         error("@otherwise: Unavailable after @otherwise or @ensure")
@@ -7943,7 +8025,7 @@ function parse__otherwise(                case_block, otherwise_block)
     blktab[case_block, 0, "seen_otherwise"] = TRUE
     otherwise_block = blk_new(BLK_AGG)
     blktab[case_block, 0, "otherwise_block"] = otherwise_block
-    blktab[case_block, 0, "dstblk"]  = otherwise_block
+    blktab[case_block, 0, TAG_DSTBLK]  = otherwise_block
 }
 
 
@@ -7963,7 +8045,7 @@ function parse__ensure(                case_block, ensure_block)
                                DSTBLK(), ppf__1flag(ATMODE())))
     if (check_parse_stack(BLK_CASE) != ERR_OKAY)
         error("@ensure: Parse error: " ppf__msg())
-    case_block = stk_top(__parse_stack)
+    case_block = stk__top(__parse_stack)
 
     # Check if already seen @ensure
     if (blktab[case_block, 0, "seen_ensure"] == TRUE)
@@ -7975,8 +8057,8 @@ function parse__ensure(                case_block, ensure_block)
     # Create a new block for the Ensure code and make it current
     blktab[case_block, 0, "seen_ensure"] = TRUE
     ensure_block = blk_new(BLK_AGG)
-    blktab[case_block, 0, "ensure_block"] = ensure_block
-    blktab[case_block, 0, "dstblk"]  = ensure_block
+    blktab[case_block, 0, TAG_ENSBLK] = ensure_block
+    blktab[case_block, 0, TAG_DSTBLK]  = ensure_block
 }
 
 
@@ -7997,9 +8079,9 @@ function parse__endcase(                case_block) # OK
     if (check_parse_stack(BLK_CASE) != ERR_OKAY)
         error("@endcase: Parse error: " ppf__msg())
 
-    case_block = stk_pop(__parse_stack)
+    case_block = stk__pop(__parse_stack)
     dbg__print("parse", 7, "(parse__endcase) popped parse_stack => " case_block)
-    blktab[case_block, 0, "blkvalid"] = TRUE
+    blktab[case_block, 0, TAG_BVALID] = TRUE
     lower_level()
     return case_block
 }
@@ -8009,13 +8091,13 @@ function xeq__BLK_CASE(case_block,
                        block_type, casevar, caseval, preamble_block, syminfo, ensure, case_line)
 {
     block_type = blk_type(case_block)
-    case_line = blktab[case_block, 0, "line"]
+    case_line = blktab[case_block, 0, TAG_LINE]
     dbg__print("case", 3, sprintf("(xeq__BLK_CASE) START dstblk=%d, case_block=%d, type=%s",
                                  DSTBLK(), case_block, ppf__1flag(block_type)))
 
     dbg__print_block("case", 7, case_block, "(xeq__BLK_CASE) case_block")
     if ((blk_type(case_block) != BLK_CASE) ||  \
-        (blktab[case_block, 0, "blkvalid"] != TRUE))
+        (blktab[case_block, 0, TAG_BVALID] != TRUE))
         panic("(xeq__BLK_CASE) Bad case_block config",
               EMPTY, case_line)
 
@@ -8030,15 +8112,15 @@ function xeq__BLK_CASE(case_block,
     dbg__print("case", 5, sprintf("(xeq__BLK_CASE) caseval '%s'", caseval))
     ensure = FALSE
 
-    if ((case_block, caseval, "of_block") in blktab) {
+    if ((case_block, caseval, TAG_OFBLK) in blktab) {
         # See if there's a preamble which is non-empty.  Preambles get
         # their own execution levels.
-        preamble_block = blktab[case_block, 0, "preamble_block"]
-        if (preamble_block > 0 && blktab[preamble_block, 0, "count"]+0 > 0) {
+        preamble_block = blktab[case_block, 0, TAG_PREBLK]
+        if (preamble_block > 0 && blktab[preamble_block, 0, TAG_COUNT]+0 > 0) {
             dbg__print("case", 5, sprintf("(xeq__BLK_CASE) CALLING execute__block(%d)",
-                                         blktab[case_block, 0, "preamble_block"]))
+                                         blktab[case_block, 0, TAG_PREBLK]))
             raise_level()
-            execute__block(blktab[case_block, 0, "preamble_block"])
+            execute__block(blktab[case_block, 0, TAG_PREBLK])
             lower_level()
             dbg__print("case", 5, sprintf("(xeq__BLK_CASE) RETURNED FROM execute__block()"))
         }
@@ -8046,8 +8128,8 @@ function xeq__BLK_CASE(case_block,
         # The @of branch gets a new level
         raise_level()
         dbg__print("case", 5, sprintf("(xeq__BLK_CASE) CALLING execute__block(%d)",
-                                     blktab[case_block, caseval, "of_block"]))
-        execute__block(blktab[case_block, caseval, "of_block"])
+                                     blktab[case_block, caseval, TAG_OFBLK]))
+        execute__block(blktab[case_block, caseval, TAG_OFBLK])
         dbg__print("case", 5, sprintf("(xeq__BLK_CASE) RETURNED FROM execute__block()"))
         lower_level()
         ensure = TRUE
@@ -8065,8 +8147,8 @@ function xeq__BLK_CASE(case_block,
     if (ensure && blktab[case_block, 0, "seen_ensure"] == TRUE) {
         raise_level()
         dbg__print("case", 5, sprintf("(xeq__BLK_CASE) CALLING execute__block(%d)",
-                                     blktab[case_block, 0, "ensure_block"]))
-        execute__block(blktab[case_block, 0, "ensure_block"])
+                                     blktab[case_block, 0, TAG_ENSBLK]))
+        execute__block(blktab[case_block, 0, TAG_ENSBLK])
         dbg__print("case", 5, sprintf("(xeq__BLK_CASE) RETURNED FROM execute__block()"))
         lower_level()
     }
@@ -8079,21 +8161,21 @@ function ppf__case(case_block,
 {
     buf = "@case " blktab[case_block, 0, "casevar"] TOK_NEWLINE
     # Show preamble only if it has code (i.e., > 0 lines)
-    preamble_block = blktab[case_block, 0, "preamble_block"]
-    if (preamble_block > 0 && blktab[preamble_block, 0, "count"] > 0)
-        buf = buf ppf__block(blktab[case_block, 0, "preamble_block"]) TOK_NEWLINE
+    preamble_block = blktab[case_block, 0, TAG_PREBLK]
+    if (preamble_block > 0 && blktab[preamble_block, 0, TAG_COUNT] > 0)
+        buf = buf ppf__block(blktab[case_block, 0, TAG_PREBLK]) TOK_NEWLINE
     for (b in blktab) {
         split(b, f, SUBSEP)
-        if (f[BFN_BNUM] == case_block && f[BFN_TAG] == "of_block")
+        if (f[BFN_BNUM] == case_block && f[BFN_TAG] == TAG_OFBLK)
             buf = buf "@of " f[BFN_SLOT] TOK_NEWLINE \
-                ppf__block(blktab[case_block, f[BFN_SLOT], "of_block"]) TOK_NEWLINE
+                ppf__block(blktab[case_block, f[BFN_SLOT], TAG_OFBLK]) TOK_NEWLINE
     }
     if (blktab[case_block, 0, "seen_otherwise"])
         buf = buf "@otherwise" TOK_NEWLINE \
               ppf__block(blktab[case_block, 0, "otherwise_block"]) TOK_NEWLINE
     if (blktab[case_block, 0, "seen_ensure"])
         buf = buf "@ensure" TOK_NEWLINE \
-              ppf__block(blktab[case_block, 0, "ensure_block"]) TOK_NEWLINE
+              ppf__block(blktab[case_block, 0, TAG_ENSBLK]) TOK_NEWLINE
     buf = buf "@endcase"
     return buf
 }
@@ -8184,20 +8266,20 @@ function xeq_cmd__data(args,
                                 DSTBLK(), ppf__1flag(ATMODE()), $0))
     lis = args["LIST"]
     level = info__create_from_text(lis, info)
-    if ((ins = info__get(info, "ns")) == EMPTY)
-        ins = info["ns"] = NS()
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
+        ins = info[TAG_NS] = NS()
     info__gate(OP_UPDATE, TYPE_LIST, info, ins, LEVEL(), ME(), TRUE)
     lis__clear(ins, lis, level)
 
     # Grab the Agg block created at parse time
     invoc_block = args[0, "invoc_block"]
-    if (! ((invoc_block, 0, "agg_block") in blktab))
+    if (! ((invoc_block, 0, TAG_AGGBLK) in blktab))
         panic(sprintf("(xeq_cmd__data) Invoc block %d has no 'agg_block' that @data requires",
                       invoc_block))
-    agg_block = blktab[invoc_block, 0, "agg_block"]
+    agg_block = blktab[invoc_block, 0, TAG_AGGBLK]
     dbg__print("parse", 5, sprintf("(xeq_cmd__data) symtab[%s, '%s','%s',%d,'agg_block'] = %d",
                                  ins, lis, NOKEY, level, agg_block))
-    symtab[ins, lis, NOKEY, level, "agg_block"] = agg_block
+    symtab[ins, lis, NOKEY, level, TAG_AGGBLK] = agg_block
     dbg__print("parse", 5, "(xeq_cmd__data) END")
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
@@ -8257,8 +8339,8 @@ function xeq_cmd__define(args,
 
 #SO FRESH:
     info__create_from_text(name, info)
-    if ((ins = info__get(info, "ns")) == EMPTY)
-        ins = info["ns"] = NS()
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
+        ins = info[TAG_NS] = NS()
     ok_update = info__gate(OP_UPDATE, PTYPE_SCALAR, info, ins, LEVEL(), ME(), FALSE)
     if (ok_update) {
         dbg__print("gate", 5, "(@DEFINE) Symbol '" name "' update OK...")
@@ -8287,11 +8369,11 @@ function xeq_cmd__define(args,
     }
 
     if (append_flag &&
-        info__get(info, "type") == TYPE_LIST &&
+        info__type(info) == TYPE_LIST &&
         info__get(info, "has_bracket") == FALSE) {
         if (args[0, "narg"] == 1)
             error(sprintf("%s: Bad parameters", ME()))
-        agg_block = symtab[ins, name, NOKEY, level, "agg_block"]
+        agg_block = symtab[ins, name, NOKEY, level, TAG_AGGBLK]
         blk_append(agg_block, OBJ_TEXT, args["TEXT"])
     } else {
         if ((args[0, "narg"] == 1 || args["TEXT"] == EMPTY) && cmd != "set")
@@ -8319,7 +8401,7 @@ function xeq_cmd__divert(args,
 {
     dbg__print("divert", 2, sprintf("(xeq_cmd__divert) START dstblk=%d",
                                    DSTBLK()))
-    stk_replace_top(__stream_stack, new_stream = args["STREAM"]) # automagically sets __DIVNUM__
+    stk__replace_top(__stream_stack, new_stream = args["STREAM"]) # automagically sets __DIVNUM__
     dbg__print("divert", 2, sprintf("(xeq_cmd__divert) END; __DIVNUM__ now %d", new_stream))
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
@@ -8339,9 +8421,9 @@ function xeq_cmd__divert(args,
 # @divpop
 function xeq_cmd__divpop(args)
 {
-    if (stk_depth(__stream_stack) == 1)
+    if (stk__depth(__stream_stack) == 1)
         error(ME() ": No stream")
-    stk_pop(__stream_stack)
+    stk__pop(__stream_stack)
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
 
@@ -8360,7 +8442,7 @@ function xeq_cmd__divpop(args)
 # @divpush              N
 function xeq_cmd__divpush(args)
 {
-    stk_push(__stream_stack, args["STREAM"])
+    stk__push(__stream_stack, args["STREAM"])
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
 
@@ -8417,7 +8499,7 @@ function xeq_cmd__dump(args,
     } else if (what ~ /[0-9]+/) {
         what_type = PTYPE_ANY    # There is no "block" type
         dbg__print("sym", 9, "Dump of block # " what)
-        if (! ((what, 0, "type") in blktab))
+        if (! ((what, 0, TAG_TYPE) in blktab))
             panic("(xeq_cmd__dump) No 'type' field for block " what)
         block_type = blk_type(what)
         blk_label = ppf__1flag(block_type)
@@ -8612,12 +8694,12 @@ function dump__symbols(target_namespace, filter_flags, include_sys, # caller nam
         if (!include_system && flag_1true_p(code, FLAG_SYSTEM))
             continue
 
-        if (tag == "agg_block") {
+        if (tag == TAG_AGGBLK) {
             if (flag_1false_p(code, TYPE_LIST))
                 panic("(dump__symbols) Found type 'agg_block' but not a List")
             # It's a block array so insert all the keys.
             blk = symtab[ns, name, key, level, tag]
-            count = blktab[blk, 0, "count"]
+            count = blktab[blk, 0, TAG_COUNT]
             #print_stderr("blk=" blk ", count=" count)
             if (count > 0)
                 for (i = 1; i <= count; i++) {
@@ -8626,12 +8708,12 @@ function dump__symbols(target_namespace, filter_flags, include_sys, # caller nam
                 }
             continue
 
-        } else if (tag == "user_block") {
+        } else if (tag == TAG_USRBLK) {
             # Ignore user commands, even though they are in symtab.
             # Instead, use "@dump cmds" to see user command definition.
             continue
 
-        } else if (tag != "symval")
+        } else if (tag != TAG_SYMVAL)
             panic(sprintf("(dump__symbols) Unexpected tag type: [%s, '%s','%s',%d,%s]",
                           ns, name, key, level, tag))
 
@@ -8673,7 +8755,7 @@ function dump__sequences(target_namespace, type, include_sys,
         name  = f[NFN_NAME];    # print_stderr("name  =" name)
         level = f[NFN_LEVEL];   # print_stderr("level =" level)
         tag   = f[NFN_TAG];     # print_stderr("tag   =" tag)
-        if (tag != "code")
+        if (tag != TAG_CODE)
             continue
         if (0+level == ROOT_LEVEL) {
             if (target_namespace != PTYPE_ANY &&
@@ -8722,7 +8804,7 @@ function dump__commands(target_namespace, type, include_sys,
         # print_debugfile("m2debug|f[5]=" f[SFN_TAG])
         # print_debugfile("m2debug|value => " symtab[f[SFN_NS], f[SFN_NAME], f[SFN_KEY], f[SFN_LEVEL], f[SFN_TAG]a])
 
-        if (f[SFN_TAG] != "user_block") continue      # Q&D
+        if (f[SFN_TAG] != TAG_USRBLK) continue      # Q&D
         code = nam_ll_read_ns(f[SFN_NS], f[SFN_NAME], f[SFN_LEVEL])
         dbg__print("cmd", 5, sprintf("(dump__commands) name='%s', code=%s",
                                     f[SFN_NAME], code))
@@ -8912,20 +8994,20 @@ function dostring(str,
 
     # Set up a BLK_STRING parser for str, and the __terminal
     string_block = blk_new(BLK_STRING)
-    blktab[string_block, 0, "filename"] = VERBOSE() ? str : \
+    blktab[string_block, 0, TAG_FILNAM] = VERBOSE() ? str : \
                                             length(str) <= 20 ? str : \
                                             (substr(str, 1, 17) "...")
     blktab[string_block, 0, "str"]    = str # was dosubs(str), but that loses if you say:
                                             #   @wrap @syscmd rm @TEMPFILES@
-    blktab[string_block, 0, "atmode"] = MODE_AT_PROCESS
+    blktab[string_block, 0, TAG_ATMODE] = MODE_AT_PROCESS
     dbg__print("parse", 7, sprintf("(dostring) Pushing string block %d onto source_stack", string_block))
-    stk_push(__source_stack, string_block)
+    stk__push(__source_stack, string_block)
 
-    stk_push(__parse_stack, __terminal)
+    stk__push(__parse_stack, __terminal)
     dbg__print("parse", 5, "(dostring) CALLING parse__string()")
     retval = parse__string()
     dbg__print("parse", 5, "(dostring) RETURNED FROM parse__string()")
-    p = stk_pop(__parse_stack) # Pop the terminal parser; parse__string() pops the source stack
+    p = stk__pop(__parse_stack) # Pop the terminal parser; parse__string() pops the source stack
     dbg__print("parse", 7, "(dostring) popped parse_stack => " p)
     dbg__print("parse", 5, "(dostring) END => " ppf__bool(retval))
     return retval
@@ -8934,17 +9016,17 @@ function dostring(str,
 
 function parse__string(    str, string_block, pstat, d)
 {
-    if (stk_empty_p(__source_stack))
+    if (stk__empty_p(__source_stack))
         panic("(parse__string) Source stack is empty")
-    string_block = stk_top(__source_stack)
+    string_block = stk__top(__source_stack)
     str = blktab[string_block, 0, "str"]
 
     dbg__print("parse", 2, sprintf("(parse__string) str='%s', dstblk=%d, mode=%s",
                                    str, DSTBLK(),
-                                   ppf__1flag(blktab[string_block, 0, "atmode"])))
+                                   ppf__1flag(blktab[string_block, 0, TAG_ATMODE])))
 
-    blktab[string_block, 0, "old.buffer"] = __buffer
-    blktab[string_block, 0, "old.ns"]     = NS()
+    blktab[string_block, 0, TAG_OBUF] = __buffer
+    blktab[string_block, 0, TAG_ONS]     = NS()
     dbg__print_block("ship_out", 7, string_block, "(parse__string) string_block")
 
     # Set up new file context
@@ -8955,10 +9037,10 @@ function parse__string(    str, string_block, pstat, d)
     pstat = parse()
     dbg__print("parse", 5, "(parse__string) RETURNED FROM parse() => " ppf__bool(pstat))
 
-    if (stk_pop(__source_stack) != string_block)
+    if (stk__pop(__source_stack) != string_block)
         panic("(parse__string) String block mismatch")
-    __buffer = blktab[string_block, 0, "old.buffer"]
-    stk_replace_top(__ns_stack, blktab[string_block, 0, "old.ns"])
+    __buffer = blktab[string_block, 0, TAG_OBUF]
+    stk__replace_top(__ns_stack, blktab[string_block, 0, TAG_ONS])
 
     dbg__print("parse", 2, sprintf("(parse__string) END '%s' => %s",
                                  str, ppf__bool(pstat)))
@@ -8971,7 +9053,7 @@ function ppf__BLK_STRING(blknum)
     return sprintf("  str     : '%s'\n"         \
                    "  atmode  : %s",
                    blktab[blknum, 0, "str"],
-                   ppf__1flag(blktab[blknum, 0, "atmode"]))
+                   ppf__1flag(blktab[blknum, 0, TAG_ATMODE]))
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
 
@@ -9039,13 +9121,13 @@ function xeq_cmd__filedata(args,
     filename = rm_quotes(args["FILE"])
 
     level = info__create_from_text(lis, info)
-    if ((ins = info__get(info, "ns")) == EMPTY)
-        ins = info["ns"] = NS()
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
+        ins = info[TAG_NS] = NS()
     info__gate(OP_UPDATE, TYPE_LIST, info, ins, level, ME(), TRUE)
     lis__clear(ins, lis, level)
 
-    agg_block = symtab[ins, lis, NOKEY, level, "agg_block"]
-    blktab[agg_block, 0, "dstblk"] = agg_block
+    agg_block = symtab[ins, lis, NOKEY, level, TAG_AGGBLK]
+    blktab[agg_block, 0, TAG_DSTBLK] = agg_block
 
     while (TRUE) {
         getstat = getline line < filename
@@ -9084,8 +9166,8 @@ function xeq_cmd__filedefine(args,
     silent = first(args[0, "name"]) == "s"
     name  = args["NAME"]
     info__create_from_text(name, info)
-    if ((ins = info__get(info, "ns")) == EMPTY)
-        ins = info["ns"] = NS()
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
+        ins = info[TAG_NS] = NS()
     info__gate(OP_CREATE, PTYPE_SCALAR, info, ins, LEVEL(), ME(), TRUE)
     # These contortions because a filename might have embedded spaces
     filename = rm_quotes(args["FILE"])
@@ -9137,15 +9219,15 @@ function parse__for(invoc_block,
     raise_level()
 
     # Create two new blocks: "for_block" for loop control (for_block),
-    # and "body_block" for the loop code definition.
+    # and TAG_BDYBLK for the loop code definition.
     for_block = blk_new(BLK_FOR)
     dbg__print("for", 5, "(parse__for) for_block # " for_block " type " ppf__1flag(blk_type(for_block)))
     body_block = blk_new(BLK_AGG)
     dbg__print("for", 5, "(parse__for) body_block # " body_block " type " ppf__1flag(blk_type(body_block)))
 
-    blktab[for_block, 0, "body_block"] = body_block
-    blktab[for_block, 0, "dstblk"]     = body_block
-    blktab[for_block, 0, "blkvalid"]   = FALSE
+    blktab[for_block, 0, TAG_BDYBLK] = body_block
+    blktab[for_block, 0, TAG_DSTBLK]     = body_block
+    blktab[for_block, 0, TAG_BVALID]   = FALSE
     blktab[for_block, 0, "loop_type"]  = cmd
     blktab[for_block, 0, "loop_var"]   = $2
 
@@ -9163,10 +9245,10 @@ function parse__for(invoc_block,
         info__gate(OP_READ, PTYPE_GROUP, info, NS(), level, "@foreach", TRUE)
         # if (! info__get(info, "group"))
         #     error(sprintf("%s: Name '%s' has type %s, not an Array or List",
-        #                   cmd, info__get(info, "type"), info__get(info, "name")))
+        #                   cmd, info__type(info), info__get(info, "name")))
         blktab[for_block, 0, "array_name"] = $3
-        blktab[for_block, 0, "array_type"] = info__get(info, "type")
-        blktab[for_block, 0, "ns"]         = info__get(info, "ns")
+        blktab[for_block, 0, "array_type"] = info__type(info)
+        blktab[for_block, 0, TAG_NS]         = info__get(info, TAG_NS)
         blktab[for_block, 0, "level"]      = level
 
     } else if (cmd == "@__m2__::irp") {
@@ -9188,7 +9270,7 @@ function parse__for(invoc_block,
         panic("(parse__for) How did I get here?  cmd='" cmd "'")
 
     dbg__print_block("for", 7, for_block, "(parse__for) for_block")
-    stk_push(__parse_stack, for_block) # Push it on to the parse_stack
+    stk__push(__parse_stack, for_block) # Push it on to the parse_stack
 
     dbg__print("for", 5, "(parse__for) CALLING parse()")
     pstat = parse() # parse() should return after it encounters @next
@@ -9217,13 +9299,13 @@ function parse__next(                   for_block)
                                 DSTBLK(), ppf__1flag(ATMODE()), $0))
     if (check_parse_stack(BLK_FOR) != ERR_OKAY)
         error("@next: Parse error: " ppf__msg())
-    for_block = stk_pop(__parse_stack)
+    for_block = stk__pop(__parse_stack)
     dbg__print("parse", 7, "(parse__next) popped parse_stack => " for_block)
 
     if (blktab[for_block, 0, "loop_var"] != $2)
         error(sprintf("@next: Variable mismatch; '%s' specified, but '%s' was expected",
                       $2, blktab[for_block, 0, "loop_var"]))
-    blktab[for_block, 0, "blkvalid"] = TRUE
+    blktab[for_block, 0, TAG_BVALID] = TRUE
 
     lower_level()
 
@@ -9240,8 +9322,8 @@ function xeq__BLK_FOR(for_block,
                                 DSTBLK(), for_block, ppf__1flag(block_type)))
     dbg__print_block("for", 7, for_block, "(xeq__BLK_FOR) for_block")
     if ((block_type != BLK_FOR) || \
-        (blktab[for_block, 0, "blkvalid"] != TRUE))
-        panic("(xeq__BLK_FOR) Bad for_block config", EMPTY, blktab[for_block, 0, "line"])
+        (blktab[for_block, 0, TAG_BVALID] != TRUE))
+        panic("(xeq__BLK_FOR) Bad for_block config", EMPTY, blktab[for_block, 0, TAG_LINE])
 
     if (blktab[for_block, 0, "loop_type"] == "@__m2__::for" )
         execute__for(for_block)
@@ -9253,7 +9335,7 @@ function xeq__BLK_FOR(for_block,
         execute__irpc(for_block)
     else
         panic("(xeq__BLK_FOR) Invalid loop_type '" blktab[for_block, 0, "loop_type"] "'",
-              EMPTY, blktab[for_block, 0, "line"])
+              EMPTY, blktab[for_block, 0, TAG_LINE])
 }
 
 
@@ -9267,7 +9349,7 @@ function execute__for(for_block,
     incr       = dosubs(blktab[for_block, 0, "loop_incr"])  + 0
     done       = FALSE
     counter    = start
-    body_block = blktab[for_block, 0, "body_block"]
+    body_block = blktab[for_block, 0, TAG_BDYBLK]
 
     dbg__print_block("for", 7, for_block, "(execute__for) for_block")
     dbg__print_block("for", 7, body_block, "(execute__for) body_block")
@@ -9327,8 +9409,8 @@ function execute__foreach_array(for_block,
     loopvar = blktab[for_block, 0, "loop_var"]
     arrname = blktab[for_block, 0, "array_name"]
     level = blktab[for_block, 0, "level"]
-    body_block = blktab[for_block, 0, "body_block"]
-    ns = blktab[for_block, 0, "ns"]
+    body_block = blktab[for_block, 0, TAG_BDYBLK]
+    ns = blktab[for_block, 0, TAG_NS]
     dbg__print("for", 4, sprintf("(execute__foreach_array) loopvar='%s', arrname='%s', level=%d, body_block=%d",
                                 loopvar, arrname, level, body_block))
     # Find the keys
@@ -9339,7 +9421,7 @@ function execute__foreach_array(for_block,
         if (f[SFN_NS]    == ns &&
             f[SFN_NAME]  == arrname &&
             f[SFN_LEVEL] == level &&
-            f[SFN_TAG]   == "symval")
+            f[SFN_TAG]   == TAG_SYMVAL)
             keys[f[SFN_KEY]] = 1
     }
 
@@ -9350,7 +9432,7 @@ function execute__foreach_array(for_block,
         sym_ll_write_ns(NS(), loopvar, NOKEY, new_level, k)
         valvar = "_" arrname "_VAL_"
         nam_ll_write_ns(NS(), valvar, new_level, TYPE_SYMBOL FLAG_READONLY)
-        sym_ll_write_ns(NS(), valvar, NOKEY, new_level, symtab[ns, arrname, k, level, "symval"])
+        sym_ll_write_ns(NS(), valvar, NOKEY, new_level, symtab[ns, arrname, k, level, TAG_SYMVAL])
         #
         dbg__print("for", 5, sprintf("(execute__foreach_array) CALLING execute__block(%d)", body_block))
         execute__block(body_block)
@@ -9378,14 +9460,14 @@ function execute__foreach_list(for_block,
     loopvar = blktab[for_block, 0, "loop_var"]
     arrname = blktab[for_block, 0, "array_name"]
     level = blktab[for_block, 0, "level"]
-    body_block = blktab[for_block, 0, "body_block"]
-    ns = blktab[for_block, 0, "ns"]
+    body_block = blktab[for_block, 0, TAG_BDYBLK]
+    ns = blktab[for_block, 0, TAG_NS]
     dbg__print("for", 4, sprintf("(execute__foreach_list) loopvar='%s', arrname='%s', level=%d, body_block=%d",
                                 loopvar, arrname, level, body_block))
 
     counter = 1
-    agg_block = symtab[ns, arrname, NOKEY, level, "agg_block"]
-    count = blktab[agg_block, 0, "count"]
+    agg_block = symtab[ns, arrname, NOKEY, level, TAG_AGGBLK]
+    count = blktab[agg_block, 0, TAG_COUNT]
 
     if (count > 0 ) {
         # Run the loop
@@ -9431,7 +9513,7 @@ function execute__irp(for_block,
 {
     loopvar =     blktab[for_block, 0, "loop_var"]
     nval    = int(blktab[for_block, 0, "nval"])
-    body_block =  blktab[for_block, 0, "body_block"]
+    body_block =  blktab[for_block, 0, TAG_BDYBLK]
     dbg__print_block("for", 7, for_block, "(execute__irp) for_block")
     dbg__print_block("for", 7, body_block, "(execute__irp) body_block")
 
@@ -9464,7 +9546,7 @@ function execute__irpc(for_block,
 {
     loopvar    = blktab[for_block, 0, "loop_var"]
     chars      = blktab[for_block, 0, "chars"]
-    body_block = blktab[for_block, 0, "body_block"]
+    body_block = blktab[for_block, 0, TAG_BDYBLK]
     dbg__print_block("for", 7, for_block, "(execute__irp) for_block")
     dbg__print_block("for", 7, body_block, "(execute__irp) body_block")
 
@@ -9525,7 +9607,7 @@ function ppf__for(for_block,
         buf = chop(buf) TOK_NEWLINE
     }
 
-    buf = buf ppf__block(blktab[for_block, 0, "body_block"]) TOK_NEWLINE
+    buf = buf ppf__block(blktab[for_block, 0, TAG_BDYBLK]) TOK_NEWLINE
     buf = buf "@next "  blktab[for_block, 0, "loop_var"]
     return buf
 }
@@ -9540,13 +9622,13 @@ function ppf__BLK_FOR(blknum)
                    "  end     : %s\n"       \
                    "  incr    : %s\n"       \
                    "  body    : %d",
-                   ppf__bool(blktab[blknum, 0, "blkvalid"]),
+                   ppf__bool(blktab[blknum, 0, TAG_BVALID]),
                    blktab[blknum, 0, "loop_type"],
                    blktab[blknum, 0, "loop_var"],
                    blktab[blknum, 0, "loop_start"],
                    blktab[blknum, 0, "loop_end"],
                    blktab[blknum, 0, "loop_incr"],
-                   blktab[blknum, 0, "body_block"])
+                   blktab[blknum, 0, TAG_BDYBLK])
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
 
@@ -9572,13 +9654,13 @@ function xeq_cmd__glob(args,
         security_violation(ME() ": Forbidden")
     lis = args["LIST"]
     level = info__create_from_text(lis, info)
-    ins   = info__get(info, "ns")
+    ins   = info__get(info, TAG_NS)
     info__gate(OP_UPDATE, TYPE_LIST, info, ins, LEVEL(), ME(), TRUE)
     lis__clear(ins, lis, level)
-    if (! ((ins, lis, NOKEY, level, "agg_block") in symtab))
+    if (! ((ins, lis, NOKEY, level, TAG_AGGBLK) in symtab))
         panic(sprintf("(xeq_cmd__glob) Could not find [%s, '%s','%s',%d,'agg_block'] in symtab",
                       ins, lis, NOKEY, level))
-    agg_block = symtab[ins, lis, NOKEY, level, "agg_block"]
+    agg_block = symtab[ins, lis, NOKEY, level, TAG_AGGBLK]
 
     output_file = mktemp(tmpdir() "m2GlobO.XXXXXX")
     shell_cmdline = build_prog_cmdline(SHELL,
@@ -9638,7 +9720,7 @@ function parse__if(                 name, if_block, condition, pstat)
     blktab[if_block, 1, "inv_cond"] = (name == "@__m2__::unless")
 
     dbg__print_block("if", 7, if_block, "(parse__if) if_block")
-    stk_push(__parse_stack, if_block) # Push it on to the parse_stack
+    stk__push(__parse_stack, if_block) # Push it on to the parse_stack
 
     dbg__print("if", 5, "(parse__if) CALLING parse()")
     pstat = parse() # parse() should return after it encounters @endif
@@ -9671,7 +9753,7 @@ function parse__elif(                   if_block, condition)
 
     if (check_parse_stack(BLK_IF) != ERR_OKAY)
         error("@elif: Parse error: " ppf__msg())
-    if_block = stk_top(__parse_stack)
+    if_block = stk__top(__parse_stack)
     add_if_branch(if_block, condition)
 }
 
@@ -9692,7 +9774,7 @@ function parse__else(                   if_block)
                                DSTBLK(), ppf__1flag(ATMODE())))
     if (check_parse_stack(BLK_IF) != ERR_OKAY)
         error("@else: Parse error: " ppf__msg())
-    if_block = stk_top(__parse_stack)
+    if_block = stk__top(__parse_stack)
 
     # Check if already seen @else
     if (blktab[if_block, 0, "seen_else"] == TRUE)
@@ -9705,7 +9787,7 @@ function parse__else(                   if_block)
     # # Create a new block for the False branch and make it current
     # false_block = blk_new(BLK_AGG)
     # blktab[if_block, 0, "false_block"] = false_block
-    # blktab[if_block, 0, "dstblk"]  = false_block
+    # blktab[if_block, 0, TAG_DSTBLK]  = false_block
     add_if_branch(if_block, "1==1")
 }
 
@@ -9727,9 +9809,9 @@ function parse__endif(                    if_block)
     if (check_parse_stack(BLK_IF) != ERR_OKAY)
         error("@endif: Parse error: " ppf__msg())
 
-    if_block = stk_pop(__parse_stack)
+    if_block = stk__pop(__parse_stack)
     dbg__print("parse", 7, "(parse__endif) popped parse_stack => " if_block)
-    blktab[if_block, 0, "blkvalid"] = TRUE
+    blktab[if_block, 0, TAG_BVALID] = TRUE
     lower_level()
     return if_block
 }
@@ -9746,7 +9828,7 @@ function add_if_branch(if_block, condition,
     blktab[if_block, nbranch, "block_num"] = new_block
     blktab[if_block, nbranch, "condition"] = condition
     blktab[if_block, nbranch, "inv_cond"]  = FALSE
-    blktab[if_block, 0, "dstblk"]          = new_block
+    blktab[if_block, 0, TAG_DSTBLK]          = new_block
 }
 
 
@@ -9755,13 +9837,13 @@ function xeq__BLK_IF(if_block,
                      nbranch, i, xblock)
 {
     block_type = blk_type(if_block)
-    if_line = blktab[if_block, 0, "line"]
+    if_line = blktab[if_block, 0, TAG_LINE]
     dbg__print("if", 3, sprintf("(xeq__BLK_IF) START dstblk=%d, if_block=%d, type=%s",
                                DSTBLK(), if_block, ppf__1flag(block_type)))
 
     dbg__print_block("if", 7, if_block, "(xeq__BLK_IF) if_block")
     if ((block_type != BLK_IF) || \
-        (blktab[if_block, 0, "blkvalid"] != TRUE))
+        (blktab[if_block, 0, TAG_BVALID] != TRUE))
         panic("(xeq__BLK_IF) Bad if_block config", EMPTY, if_line)
 
     # Evaluate condition(s), determine if TRUE/FALSE and also
@@ -9875,7 +9957,7 @@ function evaluate_condition(cond, negate,
         if (emptyp(lhs) || emptyp(op) || emptyp(rhs))
             panic(sprintf("(evaluate_condition) Bad: lhs='%s', op='%s', rhs='%s'", lhs, op, rhs))
         info__create_from_text(lhs, linfo)
-        ltype = info__get(linfo, "type")
+        ltype = info__type(linfo)
         # if (sym_valid_p(lhs) && sym_deferred_p(lhs))
         #     sym_deferred_define_now(lhs)
         # if (sym_valid_p(lhs) && sym_defined_p(lhs))
@@ -9883,7 +9965,7 @@ function evaluate_condition(cond, negate,
         #     lval = sym_fetch(lhs)
         #else if (seq_defined_p(lhs))
         # else if (ltype == TYPE_SEQUENCE && info__get(linfo, "defined"))
-        #     lval = seq_ll_read_ns(info__get(info, "ns"), lhs)
+        #     lval = seq_ll_read_ns(info__get(info, TAG_NS), lhs)
 
         if ((ltype == TYPE_SYMBOL || ltype == TYPE_SEQUENCE) &&
             info__get(linfo, "defined") == TRUE)
@@ -9894,11 +9976,11 @@ function evaluate_condition(cond, negate,
             lval = lhs
 
         info__create_from_text(rhs, rinfo)
-        rtype = info__get(rinfo, "type")
+        rtype = info__type(rinfo)
         if (rtype == TYPE_SYMBOL && info__get(rinfo, "defined"))
             rval = info__get(rinfo, "value")
         else if (rtype == TYPE_SEQUENCE && info__get(rinfo, "defined") == TRUE)
-            rval = seq_ll_read_ns(info__get(info, "ns"), rhs)
+            rval = seq_ll_read_ns(info__get(info, TAG_NS), rhs)
         else if (rtype == TYPE_LIST || rtype == TYPE_ARRAY)
             rval = grp__size(rinfo)
         else
@@ -9946,7 +10028,7 @@ function ppf__BLK_IF(blknum)
                    "  true_block  : %d\n" \
                    "  seen_else   : %s\n" \
                    "  false_block : %s",
-                   ppf__bool(blktab[blknum, 0, "blkvalid"]),
+                   ppf__bool(blktab[blknum, 0, TAG_BVALID]),
                    blktab[blknum, 0, "condition"],
                    blktab[blknum, 0, "true_block"],
                    ppf__bool(blktab[blknum, 0, "seen_else"]),
@@ -10012,13 +10094,13 @@ function xeq_cmd__import(args,
     # S variants mute file errors, even in strict mode
     silent = first(args[0, "name"]) == "s"
 
-    stk_push_2nd(__ns_stack, args["LIB"])
+    stk__push_2nd(__ns_stack, args["LIB"])
     rc = doinclude(M2_NS, args["FILE"], MODE_AT_PROCESS)
     if (!rc) {
         # FILE failed to load - remove LIB from ns_stack.
-        top = stk_pop(__ns_stack)
-        stk_pop(__ns_stack)     # bye bye LIB
-        stk_push(__ns_stack, top)
+        top = stk__ll_pop(__ns_stack)
+        stk__ll_pop(__ns_stack) # bye bye LIB
+        stk__push(__ns_stack, top)
 
         if (!silent) {
             if (strictp("file"))
@@ -10077,12 +10159,12 @@ function doinclude(ns, raw_file, atmode,
 
         file_block = prep_file(filename)
         trace(TRACE_BLOCKS, EMPTY, sprintf("[Block Update] %d => %s '%s'",
-                                           file_block, "FILE", filename))
-        blktab[file_block, 0, "atmode"] = atmode
+                                           file_block, ppf__1flag(BLK_FILE), filename))
+        blktab[file_block, 0, TAG_ATMODE] = atmode
         # prep_file doesn't push the BLK_FILE onto the __source_stack,
         # so we have to do that ourselves due to customization
         dbg__print("parse", 7, sprintf("(doinclude) Pushing file block %d (%s) onto source_stack", file_block, filename))
-        stk_push(__source_stack, file_block)
+        stk__push(__source_stack, file_block)
 
         dbg__print("parse", 5, "(doinclude) CALLING parse__file()")
         if ((rc = parse__file(ns)) != TRUE)
@@ -10149,17 +10231,17 @@ function xeq_cmd__incr(args,
 {
     name = args["NAME"]
     info__create_from_text(name, info)
-    if ((ins = info__get(info, "ns")) == EMPTY)
-        ins = info["ns"] = NS()
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
+        ins = info[TAG_NS] = NS()
     info__gate(OP_UPDATE, PTYPE_NUMBER, info, ins, LEVEL(), ME(), TRUE)
 
     incr = args["N"]
     incr = (args[0, "name"] == "incr") ? incr : -incr
     if (info__get(info, "defined"))
         syminfo_increment(info, incr)
-    else if (info__get(info, "type") == TYPE_SEQUENCE &&
+    else if (info__type(info) == TYPE_SEQUENCE &&
              info__get(info, "defined") == TRUE)
-        seq_ll_incr_ns(info__get(info, "ns"), info__get(info, "name"), incr)
+        seq_ll_incr_ns(info__get(info, TAG_NS), info__get(info, "name"), incr)
     else
         error(sprintf("%s: Name '%s' not defined%s",
                       ME(), name, VERBOSE() ? " [(xeq_cmd__incr)]" : ""))
@@ -10191,7 +10273,7 @@ function xeq_cmd__input(args,
     # print_stderr(sprintf("before, name='%s'", name))
     level = info__create_from_text(name, info)
     #print_stderr("(@input) level=" level)
-    ins = info__get(info, "ns")
+    ins = info__get(info, TAG_NS)
     if (level == NAME_NOT_FOUND || info__get(info, "defined") == FALSE)
         info__gate(OP_CREATE, PTYPE_SCALAR, info, ins, LEVEL(), ME(), TRUE)
     else
@@ -10224,8 +10306,8 @@ function xeq_cmd__list(args,
         name = args["LIST", i]
         info__create_from_text(name, info)
         # FIXME must be local? Perhaps ":name" prevents ns qual
-        if ((ins = info__get(info, "ns")) == EMPTY)
-            ins = info["ns"] = NS()
+        if ((ins = info__get(info, TAG_NS)) == EMPTY)
+            ins = info[TAG_NS] = NS()
         info__gate(OP_CREATE, TYPE_LIST, info, ins, LEVEL(), ME(), TRUE)
         if (! nam_ll_in_ns(ins, info__get(info, "name"), LEVEL()))
             nam_ll_write_ns(ins, info__get(info, "name"), LEVEL(), TYPE_LIST)
@@ -10234,7 +10316,7 @@ function xeq_cmd__list(args,
         agg_block = blk_new(BLK_AGG)
         dbg__print("parse", 5, sprintf("(xeq_cmd__list) symtab[%s, '%s','',%d,'agg_block'] = %d",
                                        ins, info__get(info, "name"), LEVEL(), agg_block))
-        symtab[ins, info__get(info, "name"), NOKEY, LEVEL(), "agg_block"] = agg_block
+        symtab[ins, info__get(info, "name"), NOKEY, LEVEL(), TAG_AGGBLK] = agg_block
     }
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
@@ -10260,10 +10342,10 @@ function xeq_cmd__literal(args,
 
     # Grab the Agg block created at parse time
     invoc_block = args[0, "invoc_block"]
-    if (! ((invoc_block, 0, "agg_block") in blktab))
+    if (! ((invoc_block, 0, TAG_AGGBLK) in blktab))
         panic(sprintf("(xeq_cmd__literal) Invoc block %d has no 'agg_block' that @literal requires",
                       invoc_block))
-    lit_block = blktab[invoc_block, 0, "agg_block"]
+    lit_block = blktab[invoc_block, 0, TAG_AGGBLK]
 
     dbg__print("parse", 5, sprintf("(xeq_cmd__literal) CALLING ship_out(BLKNUM, '%s')", lit_block))
     ship_out(OBJ_BLKNUM, lit_block)
@@ -10293,8 +10375,8 @@ function xeq_cmd__local(args,
     for (i = 1; i <= args[0, "nelem"]; i++) {
         name = args["NAME", i]
         info__create_from_text(name, info)
-        if ((ins = info__get(info, "ns")) == EMPTY)
-            ins = info["ns"] = NS()
+        if ((ins = info__get(info, TAG_NS)) == EMPTY)
+            ins = info[TAG_NS] = NS()
         info__gate(OP_CREATE, TYPE_SYMBOL, info, ins, LEVEL(), ME(), TRUE)
         # XXX TODO These checks should be incorporated into the gate() code
         name = info__get(info, "name")
@@ -10303,7 +10385,7 @@ function xeq_cmd__local(args,
                           ME(), name, VERBOSE() ? " [xeq_cmd__local:I]" : ""))
         if (nam_ll_in_ns(ins, name, LEVEL()))
             error(sprintf("%s: Name '%s' already defined as a %s",
-                      ME(), name, ppf__1flag(info__get(info, "type"))))
+                      ME(), name, ppf__1flag(info__type(info))))
         nam_ll_write_ns(ins, name, LEVEL(), TYPE_SYMBOL)
     }
 }
@@ -10324,7 +10406,7 @@ function xeq_cmd__local(args,
 function parse__longdef(    name, sym_block, body_block, pstat,
                             info, ins)
 {
-    stk_push(__me_stack, TOK_AT "longdef")
+    stk__push(__me_stack, TOK_AT "longdef")
     dbg__print("sym", 5, "(parse__longdef) START dstblk=" DSTBLK() ", mode=" ppf__1flag(ATMODE()) "; $0='" $0 "'")
 
     # Create two new blocks: one for the "longdef" block, other for definition body
@@ -10336,16 +10418,16 @@ function parse__longdef(    name, sym_block, body_block, pstat,
     $1 = ""
     name = $2
     info__create_from_text(name, info)
-    if ((ins = info__get(info, "ns")) == EMPTY)
-        ins = info["ns"] = NS()
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
+        ins = info[TAG_NS] = NS()
     info__gate(OP_CREATE, PTYPE_SCALAR, info, ins, LEVEL(), ME(), TRUE)
     blktab[sym_block, 0, "name"] = info__get(info, "name")
-    blktab[sym_block, 0, "ns"] = info__get(info, "ns")
-    blktab[sym_block, 0, "body_block"] = body_block
-    blktab[sym_block, 0, "dstblk"] = body_block
-    blktab[sym_block, 0, "blkvalid"] = FALSE
+    blktab[sym_block, 0, TAG_NS] = info__get(info, TAG_NS)
+    blktab[sym_block, 0, TAG_BDYBLK] = body_block
+    blktab[sym_block, 0, TAG_DSTBLK] = body_block
+    blktab[sym_block, 0, TAG_BVALID] = FALSE
     dbg__print_block("sym", 7, sym_block, "(parse__longdef) sym_block")
-    stk_push(__parse_stack, sym_block) # Push it on to the parse_stack
+    stk__push(__parse_stack, sym_block) # Push it on to the parse_stack
 
     dbg__print("sym", 5, "(parse__longdef) CALLING parse()")
     pstat = parse() # parse() should return after it encounters @endlongdef
@@ -10354,7 +10436,7 @@ function parse__longdef(    name, sym_block, body_block, pstat,
         error("@longdef: Parse error")
 
     dbg__print("sym", 5, "(parse__longdef) END => " sym_block)
-    stk_pop(__me_stack)
+    stk__pop(__me_stack)
     return sym_block
 }
 
@@ -10374,9 +10456,9 @@ function parse__endlongdef(    sym_block)
                                  DSTBLK(), ppf__1flag(ATMODE())))
     if (check_parse_stack(BLK_LONGDEF) != ERR_OKAY)
         error("@endlongdef: Parse error: " ppf__msg())
-    sym_block = stk_pop(__parse_stack)
+    sym_block = stk__pop(__parse_stack)
     dbg__print("parse", 7, "(parse__endlongdef) popped parse_stack => " sym_block)
-    blktab[sym_block, 0, "blkvalid"] = TRUE
+    blktab[sym_block, 0, TAG_BVALID] = TRUE
     dbg__print("sym", 3, sprintf("(parse__endlongdef) END => %d", sym_block))
     return sym_block
 }
@@ -10386,27 +10468,27 @@ function xeq__BLK_LONGDEF(longdef_block,
                           block_type, name, info, body_block, opm,
                           ins)
 {
-    stk_push(__me_stack, TOK_AT "longdef")
+    stk__push(__me_stack, TOK_AT "longdef")
     block_type = blk_type(longdef_block)
     dbg__print("sym", 3, sprintf("(xeq__BLK_LONGDEF) START dstblk=%d, longdef_block=%d, type=%s",
                                  DSTBLK(), longdef_block, ppf__1flag(block_type)))
     dbg__print_block("sym", 7, longdef_block, "(xeq__BLK_LONGDEF) longdef_block")
     if ((block_type != BLK_LONGDEF) ||
-        (blktab[longdef_block, 0, "blkvalid"] != TRUE))
+        (blktab[longdef_block, 0, TAG_BVALID] != TRUE))
         panic("(xeq__BLK_LONGDEF) Bad longdef_block config",
-              EMPTY, blktab[longdef_block, 0, "line"])
+              EMPTY, blktab[longdef_block, 0, TAG_LINE])
 
     name = blktab[longdef_block, 0, "name"]
     info__create_from_text(name, info)
-    if ((ins = info__get(info, "ns")) == EMPTY)
-        ins = info["ns"] = NS()
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
+        ins = info[TAG_NS] = NS()
     info__gate(OP_CREATE, PTYPE_SCALAR, info, ins, LEVEL(), ME(), TRUE)
 
-    body_block = blktab[longdef_block, 0, "body_block"]
+    body_block = blktab[longdef_block, 0, TAG_BDYBLK]
     dbg__print_block("sym", 3, body_block, "(xeq__BLK_LONGDEF) body_block")
     syminfo_store(info, blk_to_string(body_block))
     dbg__print("sym", 2, "(xeq__BLK_LONGDEF) END")
-    stk_pop(__me_stack)
+    stk__pop(__me_stack)
 }
 
 
@@ -10414,7 +10496,7 @@ function ppf__longdef(longdef_block,
                       buf)
 {
     return "@longdef " blktab[longdef_block, 0, "name"] TOK_NEWLINE      \
-            ppf__block(blktab[longdef_block, 0, "body_block"]) TOK_NEWLINE \
+            ppf__block(blktab[longdef_block, 0, TAG_BDYBLK]) TOK_NEWLINE \
             "@endlongdef"
 }
 
@@ -10425,8 +10507,8 @@ function ppf__BLK_LONGDEF(longdef_block)
                    "  valid       : %s\n" \
                    "  body_block  : %d",
                    blktab[longdef_block, 0, "name"],
-                   ppf__bool(blktab[longdef_block, 0, "blkvalid"]),
-                   blktab[longdef_block, 0, "body_block"])
+                   ppf__bool(blktab[longdef_block, 0, TAG_BVALID]),
+                   blktab[longdef_block, 0, TAG_BDYBLK])
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
 
@@ -10448,11 +10530,11 @@ function xeq_cmd__lremove(args,
 {
     list = args["LIST"]
     info__create_from_text(list, info)
-    if ((ins = info__get(info, "ns")) == EMPTY)
-        ins = info["ns"] = NS()
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
+        ins = info[TAG_NS] = NS()
     if (list != "__INCPATH__" && list != "__NSPATH__")
         info__gate(OP_DELETE, PTYPE_GROUP, info, ins, LEVEL(), ME(), TRUE)
-    ins    = info__get(info, "ns")
+    ins    = info__get(info, TAG_NS)
     iname  = info__get(info, "name")
     ilevel = info__get(info, "level")
     icode  = info__get(info, "code")
@@ -10467,17 +10549,15 @@ function xeq_cmd__lremove(args,
             if (item == M2_SYSNS)
                 error(ME() ": Refusing to remove __m2__ from __NSPATH__")
             tmp_stack[0] = 0
-
-            depth = stk_depth(__ns_stack)
+            depth = stk__depth(__ns_stack)
             for (j = 1; j <= depth; j++)
-                if ((top = stk_pop(__ns_stack)) != item)
-                    stk_push(tmp_stack, top)
-
-            depth = stk_depth(tmp_stack)
+                if ((top = stk__ll_pop(__ns_stack)) != item)
+                    stk__push(tmp_stack, top)
+            depth = stk__depth(tmp_stack)
             for (j = 1; j <= depth; j++)
-                stk_push(__ns_stack, stk_pop(tmp_stack))
+                stk__push(__ns_stack, stk__pop(tmp_stack))
         } else if (itype == TYPE_ARRAY) {
-            delete symtab[ins, iname, item, ilevel, "symval"]
+            delete symtab[ins, iname, item, ilevel, TAG_SYMVAL]
         } else if (itype == TYPE_LIST) {
             if (! integerp(item))
                 error(ME() ": List index not an :integer")
@@ -10524,16 +10604,17 @@ function xeq_cmd__lremove(args,
 #       @m2ctl dbg_nam_qual             Debug nam__qual and info_level search
 #       @m2ctl dbg_params               Debug function parameters
 #       @m2ctl dbg_qual                 Debug namespace qualification
-#       @m2ctl dbg_ship_out
+#       @m2ctl dbg_ship_out             Debug ... (consults notes) shipping out
 #       @m2ctl dbg_sig                  Debug signatures and zignatures
 #       @m2ctl dbg_standard             Reset all dbg levels to standard
 #       @m2ctl dbg_user                 Debug @newcmd, user_blocks
 #       @m2ctl dbg_zero                 Clear debugging
-#       @m2ctl dump_block BLOCK         Raw dump block #
+#       @m2ctl dump_block <BLOCK>       Raw dump block #
 #       @m2ctl dump_namtab              Dump of name table (non-system)
 #       @m2ctl dump_ns_stack            Dump namespace stack
 #       @m2ctl dump_parse_stack         Dump parse stack
-#       @m2ctl set_dbg DSYS LEVEL       Set debug level directly
+#       @m2ctl ns__m2__                 Set namespace to __m2__
+#       @m2ctl set_dbg <DSYS> <LEVEL>   Set debug level directly
 #       @m2ctl trace_blocks             Trace blocks
 #
 #*****************************************************************************
@@ -10648,6 +10729,11 @@ function xeq_cmd__m2ctl(args,
     } else if ($1 == "dump_parse_stack") {
         dump_parse_stack()
 
+    } else if ($1 == "ns__m2__") {
+        # Perform @namespace __m2__ since user is forbidden
+        # Used by tests/DUMP/005/dumpall.m2
+        stk__replace_top(__ns_stack, M2_SYSNS)
+
     } else if ($1 == "set_dbg") { # Set __DBG__[dsys] level directly
         dsys = $2                 # Note, does not affect __DEBUG__
         lev = $3
@@ -10659,16 +10745,16 @@ function xeq_cmd__m2ctl(args,
         dostring("@tracemode +BSt")
 
     } else
-        error("@m2ctl: Unrecognized parameter: " $1)
+        error(ME() ": Unrecognized subcmd: " $1)
 }
 
 function dump_ns_stack(    n, i)
 {
-    if (stk_empty_p(__ns_stack)) {
+    if (stk__empty_p(__ns_stack)) {
         print_stderr("ns_stack is empty")
         return
     }
-    n = stk_depth(__ns_stack)
+    n = stk__depth(__ns_stack)
     print_stderr("ns_stack has " n " elements")
     for (i = n; i > 0; i--) {
         print_stderr(sprintf("ns[%d] = %s", i, __ns_stack[i]))
@@ -10691,18 +10777,18 @@ function dump_ns_stack(    n, i)
 function xeq_cmd__namespace(args,
                             ns)
 {
-    dbg__print("ns", 5, sprintf("(xeq_cmd__namespace) START"))
+    dbg__print(TAG_NS, 5, sprintf("(xeq_cmd__namespace) START"))
 
     ns = rm_quotes(args["NAMESPACE"])
-    # if (! nam__valid_p(ns, PTYPE_NS, FALSE))
-    #     error(sprintf("%s: Invalid namespace name '%s'%s",
-    #                   ME(), ns, VERBOSE() ? TOK_NEWLINE $0 : EMPTY))
-    if (ns == "awk")
-        error(ME() ": Namespace 'awk' protected")
+    if (! nam__valid_p(ns, PTYPE_NS, FALSE))
+        error(sprintf("%s: Invalid namespace name '%s'%s",
+                      ME(), ns, VERBOSE() ? TOK_NEWLINE $0 : EMPTY))
+    if (ns == M2_AWKNS)
+        error(ME() ": Namespace '" M2_AWKNS "' protected")
 
-    stk_replace_top(__ns_stack, ns)
-    dbg__print("ns", 1, "(xeq_cmd__namespace) Namespace now " NS())
-    dbg__print("ns", 5, "(xeq_cmd__namespace) END")
+    stk__replace_top(__ns_stack, ns)
+    dbg__print(TAG_NS, 1, "(xeq_cmd__namespace) Namespace now " NS())
+    dbg__print(TAG_NS, 5, "(xeq_cmd__namespace) END")
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
 
@@ -10721,7 +10807,7 @@ function parse__newcmd(    name, user_block, body_block, pstat, nparam, p, signa
                            info, eq, defval, ins, i, new_level, sig_block, param,
                            namesig, lbr, nsig)
 {
-    stk_push(__me_stack, TOK_AT "newcmd")
+    stk__push(__me_stack, TOK_AT "newcmd")
     dbg__print("cmd", 5, "(parse__newcmd) START dstblk=" DSTBLK() ", mode=" ppf__1flag(ATMODE()) "; $0='" $0 "'")
 
     $1 = ""                     # remove @newcmd
@@ -10735,8 +10821,8 @@ function parse__newcmd(    name, user_block, body_block, pstat, nparam, p, signa
     }
 
     info__create_from_text(rtrim(name), info)
-    if ((ins = info__get(info, "ns")) == EMPTY)
-        ins = info["ns"] = NS()
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
+        ins = info[TAG_NS] = NS()
     info__gate(OP_CREATE, TYPE_USER, info, ins, LEVEL(), ME(), TRUE)
 
     # ++++++++++++++++++
@@ -10757,14 +10843,14 @@ function parse__newcmd(    name, user_block, body_block, pstat, nparam, p, signa
     dbg__print("cmd", 5, "(parse__newcmd) New block # " body_block " type " ppf__1flag(blk_type(body_block)))
 
     blktab[user_block, 0, "name"]        = info__get(info, "name")
-    blktab[user_block, 0, "ns"]          = ins
-    blktab[user_block, 0, "body_block"]  = body_block
-    blktab[user_block, 0, "dstblk"]      = body_block
-    blktab[user_block, 0, "blkvalid"]    = FALSE
-    blktab[user_block, 0, "nparam"] = nparam = param[0, "nparam"]
-    blktab[user_block, 0, "sig_block"]   = sig_block
+    blktab[user_block, 0, TAG_NS]          = ins
+    blktab[user_block, 0, TAG_BDYBLK]  = body_block
+    blktab[user_block, 0, TAG_DSTBLK]      = body_block
+    blktab[user_block, 0, TAG_BVALID]    = FALSE
+    blktab[user_block, 0, TAG_NPARAM] = nparam = param[0, TAG_NPARAM]
+    blktab[user_block, 0, TAG_SIGBLK]   = sig_block
     # dbg__print_block("cmd", 7, user_block, "(parse__newcmd) user_block")
-    stk_push(__parse_stack, user_block) # Push it on to the parse_stack
+    stk__push(__parse_stack, user_block) # Push it on to the parse_stack
 
     new_level = raise_level()
     # Instantiate parameters just in namtab[]
@@ -10774,27 +10860,27 @@ function parse__newcmd(    name, user_block, body_block, pstat, nparam, p, signa
     # ----------------
     for (i = 1; i <= nparam; i++) {
         dbg__print("cmd", 8, sprintf("param %d, name=%s : %s",
-                                     i, param[i, "pname"],
-                                     ppf__allflags(param[i, "pcode"])))
-        blktab[user_block, i, "pname"]    = param[i, "pname"]
-        blktab[user_block, i, "pcode"]    = param[i, "pcode"]
-        blktab[user_block, i, "tag"]      = param[i, "tag"]
-        blktab[user_block, i, "optional"] = param[i, "optional"]
-        blktab[user_block, i, "defvalue"] = param[i, "defvalue"]
-        nam_ll_write_ns(ins, param[i, "pname"], new_level, param[i, "pcode"])
+                                     i, param[i, TAG_PNAME],
+                                     ppf__allflags(param[i, TAG_PCODE])))
+        blktab[user_block, i, TAG_PNAME]    = param[i, TAG_PNAME]
+        blktab[user_block, i, TAG_PCODE]    = param[i, TAG_PCODE]
+        blktab[user_block, i, TAG_PTAG]      = param[i, TAG_PTAG]
+        blktab[user_block, i, TAG_POPT] = param[i, TAG_POPT]
+        blktab[user_block, i, TAG_PDEFV] = param[i, TAG_PDEFV]
+        nam_ll_write_ns(ins, param[i, TAG_PNAME], new_level, param[i, TAG_PCODE])
     }
 
-    stk_push(__ns_stack, ins)
+    stk__push(__ns_stack, ins)
     dbg__print("cmd", 5, "(parse__newcmd) CALLING parse()")
     pstat = parse() # parse() should return after it encounters @endcmd
     dbg__print("cmd", 5, "(parse__newcmd) RETURNED FROM parse() => " ppf__bool(pstat))
-    stk_pop(__ns_stack)
+    stk__pop(__ns_stack)
 
     if (!pstat)
         error(ME() ": Parse error")
 
     dbg__print("cmd", 5, "(parse__newcmd) END; user_block => " user_block)
-    stk_pop(__me_stack)
+    stk__pop(__me_stack)
     return user_block
 }
 
@@ -10814,9 +10900,9 @@ function parse__endcmd(                     newcmd_block)
                                  DSTBLK(), ppf__1flag(ATMODE())))
     if (check_parse_stack(BLK_USER) != ERR_OKAY)
         error("@endcmd: Parse error: " ppf__msg())
-    newcmd_block = stk_pop(__parse_stack)
+    newcmd_block = stk__pop(__parse_stack)
     dbg__print("parse", 7, "(parse__endcmd) popped parse_stack => " newcmd_block)
-    blktab[newcmd_block, 0, "blkvalid"] = TRUE
+    blktab[newcmd_block, 0, TAG_BVALID] = TRUE
     lower_level()
 
     dbg__print("cmd", 3, sprintf("(parse__endcmd) END => %d", newcmd_block))
@@ -10833,14 +10919,14 @@ function xeq__BLK_USER(newcmd_block,
                                  DSTBLK(), newcmd_block, ppf__1flag(block_type)))
     dbg__print_block("cmd", 7, newcmd_block, "(xeq__BLK_USER) newcmd_block")
     if ((block_type != BLK_USER) ||
-        (blktab[newcmd_block, 0, "blkvalid"] != TRUE))
+        (blktab[newcmd_block, 0, TAG_BVALID] != TRUE))
         panic("(xeq__BLK_USER) Bad newcmd_block config",
-              EMPTY, blktab[newcmd_block, 0, "line"])
+              EMPTY, blktab[newcmd_block, 0, TAG_LINE])
 
     # Instantiate command, but do not run.  "@newcmd FOO" is just declaring FOO.
     # @FOO{...} actually ships it out (and is done under ship_out/xeq_user).
     name = blktab[newcmd_block, 0, "name"]
-    ns   = blktab[newcmd_block, 0, "ns"]
+    ns   = blktab[newcmd_block, 0, TAG_NS]
     dbg__print("cmd", 3, sprintf("(xeq__BLK_USER) ns=%s, name='%s', level=%d: TYPE_USER, value=%d",
                                  ns, name, LEVEL(), newcmd_block))
     nam_ll_write_ns(ns, name, LEVEL(), TYPE_USER)
@@ -10854,21 +10940,21 @@ function ppf__BLK_USER(blknum,
                        param_desc, nparam, x)
 {
     param_desc = ""
-    nparam = blktab[blknum, 0, "nparam"]
+    nparam = blktab[blknum, 0, TAG_NPARAM]
     if (nparam > 0 ) {
         param_desc = "  Parameters:\n"
         for (x = 1; x <= nparam; x++)
             param_desc = param_desc sprintf("  [%d]=%s\t>%s<\n",
-                                            x, blktab[blknum, x, "pname"], blktab[blknum, x, "pcode"])
+                                            x, blktab[blknum, x, TAG_PNAME], blktab[blknum, x, TAG_PCODE])
     }
     return sprintf("  name       : %s::%s\n" \
                    "  valid      : %s\n" \
                    "  body_block : %d\n" \
                    "  nparam     : %d\n" \
                    "%s",
-                   blktab[blknum, 0, "ns"], blktab[blknum, 0, "name"],
-                   ppf__bool(blktab[blknum, 0, "blkvalid"]),
-                   blktab[blknum, 0, "body_block"],
+                   blktab[blknum, 0, TAG_NS], blktab[blknum, 0, "name"],
+                   ppf__bool(blktab[blknum, 0, TAG_BVALID]),
+                   blktab[blknum, 0, TAG_BDYBLK],
                    nparam,
                    chomp(param_desc))
 }
@@ -10911,6 +10997,56 @@ function parse__nextfile(    readstat, save_line, save_lineno)
 
 #*****************************************************************************
 #
+#       @  N S P O P
+#
+#       { :void }
+#
+#       - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+#
+#
+#*****************************************************************************
+# @nspop
+function xeq_cmd__nspop(args)
+{
+    if (stk__depth(__ns_stack) == 1)
+        error(ME() ": Refusing to remove __m2__ from __NSPATH__")
+    stk__ll_pop(__ns_stack)
+    dbg__print(TAG_NS, 1, "(xeq_cmd__nspop) Namespace now " NS())
+}
+# = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
+
+
+
+#*****************************************************************************
+#
+#       @  N S P U S H
+#
+#       { NAMESPACE:name! }
+#
+#       - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+#
+#
+#*****************************************************************************
+# @nspush               NAMESPACE
+function xeq_cmd__nspush(args,
+                         ns)
+{
+    ns = rm_quotes(args["NAMESPACE"])
+    if (! nam__valid_p(ns, PTYPE_NS, FALSE))
+        error(sprintf("%s: Invalid namespace name '%s'%s",
+                      ME(), ns, VERBOSE() ? TOK_NEWLINE $0 : EMPTY))
+    if (ns == M2_AWKNS)
+        error(ME() ": Namespace '" M2_AWKNS "' protected")
+
+    stk__push(__ns_stack, ns)
+    dbg__print(TAG_NS, 1, "(xeq_cmd__nspush) Namespace now " NS())
+}
+# = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
+
+
+
+#*****************************************************************************
+#
 #       @  P O P
 #
 #       { LIST:name! }
@@ -10927,8 +11063,8 @@ function xeq_cmd__pop(args,
                                 DSTBLK(), ppf__1flag(ATMODE()), $0))
     lis = args["LIST"]
     level = info__create_from_text(lis, info)
-    if ((ins = info__get(info, "ns")) == EMPTY)
-        ins = info["ns"] = NS()
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
+        ins = info[TAG_NS] = NS()
     if (lis == "__NSPATH__")
         error(ME() ": Name '__NSPATH__' is protected")
     if (lis == "__INCPATH__") {
@@ -10944,12 +11080,12 @@ function xeq_cmd__pop(args,
 
     # Handle normal List
     info__gate(OP_UPDATE, TYPE_LIST, info, ins, level, ME(), TRUE)
-    if (! ((ins, lis, NOKEY, level, "agg_block") in symtab))
+    if (! ((ins, lis, NOKEY, level, TAG_AGGBLK) in symtab))
         panic(sprintf("(xeq_cmd__pop) Could not find [%s, '%s','%s',%d,'agg_block'] in symtab",
                       ins, lis, NOKEY, level))
-    agg_block = symtab[ins, lis, NOKEY, level, "agg_block"]
-    count  = blktab[agg_block, 0, "count"]+0
-    offset = blktab[agg_block, 0, "offset"]+0
+    agg_block = symtab[ins, lis, NOKEY, level, TAG_AGGBLK]
+    count  = blktab[agg_block, 0, TAG_COUNT]+0
+    offset = blktab[agg_block, 0, TAG_OFFSET]+0
     if (count <= 0)
         error(ME() ": Insufficient elements in List '" lis "'")
     else if (count == 1)
@@ -10957,9 +11093,9 @@ function xeq_cmd__pop(args,
     else {
         # Delete one (last) element from right side
         slot = count
-        delete blktab[agg_block, slot+offset, "slot_type"]
-        delete blktab[agg_block, slot+offset, "slot_value"]
-        blktab[agg_block, 0, "count"]--
+        delete blktab[agg_block, slot+offset, TAG_SLTYPE]
+        delete blktab[agg_block, slot+offset, TAG_SLVAL]
+        blktab[agg_block, 0, TAG_COUNT]--
     }
     dbg__print("parse", 5, "(xeq_cmd__pop) END")
 }
@@ -10984,13 +11120,13 @@ function xeq_cmd__push(args,
 {
     list = args["LIST"]
     info__create_from_text(list, info)
-    if ((ins = info__get(info, "ns")) == EMPTY)
-        ins = info["ns"] = NS()
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
+        ins = info[TAG_NS] = NS()
     if (list == "__NSPATH__")
         error(ME() ": Name '__NSPATH__' is protected")
     if (list != "__INCPATH__")
         info__gate(OP_UPDATE, TYPE_LIST, info, ins, LEVEL(), ME(), TRUE)
-    ins    = info__get(info, "ns")
+    ins    = info__get(info, TAG_NS)
     iname  = info__get(info, "name")
     ilevel = info__get(info, "level")
 
@@ -11052,8 +11188,8 @@ function xeq_cmd__readonly(args,
     ilevel = info__create_from_text(name, info)
     if (ilevel == NAME_NOT_FOUND)
         panic("(xeq_cmd__readonly) gate(OP_UPDATE) passed but level was name_not_found")
-    if ((ins = info__get(info, "ns")) == EMPTY)
-        ins = info["ns"] = NS()
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
+        ins = info[TAG_NS] = NS()
     info__gate(OP_UPDATE, PTYPE_SCALAR, info, ins, LEVEL(), ME(), TRUE)
     iname = info__get(info, "name")
     icode = info__get(info, "code")
@@ -11106,7 +11242,7 @@ function xeq_cmd__return(args)
 #       - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 #
 #*****************************************************************************
-# @sequence             ID SUBCMD [ARG...]
+# @sequence             ID ACTION [ARG...]
 function xeq_cmd__sequence(args,
                            id, level, info, action, arg, saveline,
                            ns, name)
@@ -11115,17 +11251,17 @@ function xeq_cmd__sequence(args,
                                 DSTBLK()))
     id = args["ID"]
     level = info__create_from_text(id, info)
-    if (info__get(info, "lexvalid") != TRUE)
+    if (info__get(info, "lex_valid") != TRUE)
         error(sprintf("%s: Name '%s' is not valid%s",
                       ME(), id, VERBOSE() ? TOK_NEWLINE $0 : EMPTY))
     name = info__get(info, "name")
-    ns = info__get(info, "ns")
+    ns = info__get(info, TAG_NS)
 
     action = args["ACTION"]
     # If action is anything other than "create", then the name
     # must exist as a bound Sequence
     if (action != "create" &&
-        ! (info__get(info, "type") == TYPE_SEQUENCE &&
+        ! (info__type(info) == TYPE_SEQUENCE &&
            info__get(info, "defined") == TRUE))
         error(sprintf("%s: Name '%s' not defined%s",
                       ME(), id, VERBOSE() ? TOK_NEWLINE $0 : EMPTY))
@@ -11133,13 +11269,13 @@ function xeq_cmd__sequence(args,
     arg = args["ARG"]
     if (action == "create") {
         if (level == NAME_NOT_FOUND && ns == EMPTY)
-            info["ns"] = ns = NS()
+            info[TAG_NS] = ns = NS()
         info__gate(OP_CREATE, TYPE_SEQUENCE, info, ns, ROOT_LEVEL, ME(), TRUE)
         #
         nam_ll_write_ns(ns, name, ROOT_LEVEL, TYPE_SEQUENCE FLAG_INTEGER)
-        symtab[ns, name, NOKEY, ROOT_LEVEL, "incr"] = SEQ_DEFAULT_INCR
-        symtab[ns, name, NOKEY, ROOT_LEVEL, "init"] = SEQ_DEFAULT_INIT
-        symtab[ns, name, NOKEY, ROOT_LEVEL, "fmt"]  = sys__read("__FMT__", "seq")
+        symtab[ns, name, NOKEY, ROOT_LEVEL, TAG_SEQINC] = SEQ_DEFAULT_INCR
+        symtab[ns, name, NOKEY, ROOT_LEVEL, TAG_SEQINI] = SEQ_DEFAULT_INIT
+        symtab[ns, name, NOKEY, ROOT_LEVEL, TAG_SEQFMT]  = sys__read("__FMT__", "seq")
         seq_ll_write_ns(ns, name, SEQ_DEFAULT_INIT)
 
     } else if (action == "delete") {
@@ -11154,16 +11290,16 @@ function xeq_cmd__sequence(args,
         # m2 can't police your format string and a bad value might
         # cause a crash if printf() fails.
         dbg__print("seq", 2, sprintf("(xeq_cmd__sequence) fmt now '%s'", arg))
-        symtab[ns, name, EMPTY, ROOT_LEVEL, "fmt"] = arg
+        symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQFMT] = arg
 
     } else if (action == "next") { # Increment counter only, no output
-        seq_ll_incr_ns(ns, name, symtab[ns, name, EMPTY, ROOT_LEVEL, "incr"])
+        seq_ll_incr_ns(ns, name, symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQINC])
 
     } else if (action == "prev") { # Decrement counter only, no output
-        seq_ll_incr_ns(ns, name, -symtab[ns, name, EMPTY, ROOT_LEVEL, "incr"])
+        seq_ll_incr_ns(ns, name, -symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQINC])
 
     } else if (action == "restart") { # Set current counter value to initial value
-        seq_ll_write_ns(ns, name, symtab[ns, name, EMPTY, ROOT_LEVEL, "init"])
+        seq_ll_write_ns(ns, name, symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQINI])
 
     } else if (action == "setincr") {
         # setincr N :: Set increment value to N.
@@ -11171,7 +11307,7 @@ function xeq_cmd__sequence(args,
             error(sprintf("@sequence setincr: Value '%s' must be integer", arg))
         if (arg+0 == 0)
             error(sprintf("@sequence setincr: Bad parameters: %s", saveline))
-        symtab[ns, name, EMPTY, ROOT_LEVEL, "incr"] = int(arg)
+        symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQINC] = int(arg)
 
     } else if (action == "setinit") {
         # setinit N :: Set initial  value to N.  If current
@@ -11180,9 +11316,9 @@ function xeq_cmd__sequence(args,
         # current value remains unchanged.
         if (!integerp(arg))
             error(sprintf("@sequence setinit: Value '%s' must be integer", arg))
-        if (seq_ll_read_ns(ns, name) == symtab[ns, name, EMPTY, ROOT_LEVEL, "init"])
+        if (seq_ll_read_ns(ns, name) == symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQINI])
             seq_ll_write_ns(ns, name, int(arg))
-        symtab[ns, name, EMPTY, ROOT_LEVEL, "init"] = int(arg)
+        symtab[ns, name, EMPTY, ROOT_LEVEL, TAG_SEQINI] = int(arg)
 
     } else if (action == "setval") {
         # setval N :: Set counter value directly to N.
@@ -11216,7 +11352,7 @@ function xeq_cmd__shell(args,
                         pstat, old_dstblk, top_block, stream, invoc_block, orig_line)
 {
     invoc_block = args[0, "invoc_block"]
-    orig_line = blktab[invoc_block, 0, "line"]
+    orig_line = blktab[invoc_block, 0, TAG_LINE]
 
     # Postpone checking security level until now so we can properly read
     # to the delimiter.
@@ -11237,19 +11373,19 @@ function xeq_cmd__shell(args,
     output_file = mktemp(tmpdir() "m2ShOut.XXXXXX")
 
     # Grab the Agg block created at parse time
-    if (! ((invoc_block, 0, "agg_block") in blktab))
+    if (! ((invoc_block, 0, TAG_AGGBLK) in blktab))
         panic(sprintf("(xeq_cmd__shell) Invoc block %d has no 'agg_block' that @data requires",
                       invoc_block))
-    shell_data_blk = blktab[invoc_block, 0, "agg_block"]
+    shell_data_blk = blktab[invoc_block, 0, TAG_AGGBLK]
 
     processed_text_blk = blk_new(BLK_AGG)
     stream = stream_next_unused()
     div2blktab[stream] = processed_text_blk
-    stk_push(__stream_stack, stream)    # @divpush
+    stk__push(__stream_stack, stream)    # @divpush
     pstat = doaggblock(shell_data_blk)
     if (!pstat)
         dbg__print("parse", 3, ME() ": Error parsing agg block " shell_data_blk)
-    stk_pop(__stream_stack)             # @divpop
+    stk__pop(__stream_stack)             # @divpop
     undivert_to_file(stream, input_file)
     close(input_file)
 
@@ -11284,16 +11420,17 @@ function doaggblock(agg_block,
                     retval, p)
 {
     dbg__print("parse", 5, "(doaggblock) START agg_block='" agg_block "'")
-    blktab[agg_block, 0, "filename"] = sprintf("AGG<%d>", agg_block)
-    blktab[agg_block, 0, "atmode"] = MODE_AT_PROCESS
+    blktab[agg_block, 0, TAG_FILNAM] = sprintf("%s<%d>",
+                                              ppf__1flag(BLK_AGG), agg_block)
+    blktab[agg_block, 0, TAG_ATMODE] = MODE_AT_PROCESS
     dbg__print("parse", 7, sprintf("(doaggblock) Pushing string block %d onto source_stack", agg_block))
-    stk_push(__source_stack, agg_block)
+    stk__push(__source_stack, agg_block)
 
-    stk_push(__parse_stack, __terminal)
+    stk__push(__parse_stack, __terminal)
     dbg__print("parse", 5, "(doaggblock) CALLING parse__block()")
     retval = parse__block()
     dbg__print("parse", 5, "(doaggblock) RETURNED FROM parse__block()")
-    p = stk_pop(__parse_stack) # Pop the terminal parser; parse__block() pops the source stack - TODO CHeck if if this truea
+    p = stk__pop(__parse_stack) # Pop the terminal parser; parse__block() pops the source stack - TODO CHeck if if this truea
     dbg__print("parse", 7, "(doaggblock) popped parse_stack => " p)
 
     dbg__print("parse", 5, "(doaggblock) END => " ppf__bool(retval))
@@ -11302,11 +11439,11 @@ function doaggblock(agg_block,
 
 function parse__block(    agg_block, pstat)
 {
-    if (stk_empty_p(__source_stack))
+    if (stk__empty_p(__source_stack))
         panic("(parse__block) Source stack is empty")
-    agg_block = stk_top(__source_stack)
+    agg_block = stk__top(__source_stack)
     dbg__print("parse", 2, sprintf("(parse__block) BLK=%d, dstblk=%d, mode=%s",
-                                   agg_block, DSTBLK(), ppf__1flag(blktab[agg_block, 0, "atmode"])))
+                                   agg_block, DSTBLK(), ppf__1flag(blktab[agg_block, 0, TAG_ATMODE])))
     dbg__print_block("ship_out", 7, agg_block, "(parse__block) agg_block")
 
     # Read the file and process each line
@@ -11314,7 +11451,7 @@ function parse__block(    agg_block, pstat)
     pstat = parse()
     dbg__print("parse", 5, "(parse__block) RETURNED FROM parse() => " ppf__bool(pstat))
 
-    if (stk_pop(__source_stack) != agg_block)
+    if (stk__pop(__source_stack) != agg_block)
         panic("(parse__block) String block mismatch")
 
     dbg__print("parse", 2, sprintf("(parse__block) END BLK=%d => %s",
@@ -11341,8 +11478,8 @@ function xeq_cmd__shift(args,
 {
     lis = args["LIST"]
     level = info__create_from_text(lis, info)
-    if ((ins = info__get(info, "ns")) == EMPTY)
-        ins = info["ns"] = NS()
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
+        ins = info[TAG_NS] = NS()
     if (lis != "__INCPATH__" && lis != "__NSPATH__")
         info__gate(OP_UPDATE, TYPE_LIST, info, ins, level, ME(), TRUE)
 
@@ -11357,19 +11494,20 @@ function xeq_cmd__shift(args,
         return
     }
     if (lis == "__NSPATH__") {
-        if (stk_depth(__ns_stack) == 1)
+        if (stk__depth(__ns_stack) == 1)
             error(ME() ": Refusing to remove __m2__ from __NSPATH__")
-        stk_pop(__ns_stack)
+        stk__ll_pop(__ns_stack)
+        dbg__print(TAG_NS, 1, "(xeq_cmd__shift) Namespace now " NS())
         return
     }
 
     # Handle normal List
-    if (! ((ins, lis, NOKEY, level, "agg_block") in symtab))
+    if (! ((ins, lis, NOKEY, level, TAG_AGGBLK) in symtab))
         panic(sprintf("(xeq_cmd__shift) Could not find [%s, '%s','%s',%d,'agg_block'] in symtab",
                       ins, lis, NOKEY, level))
-    agg_block = symtab[ins, lis, NOKEY, level, "agg_block"]
-    count = blktab[agg_block, 0, "count"]+0
-    offset = blktab[agg_block, 0, "offset"]+0
+    agg_block = symtab[ins, lis, NOKEY, level, TAG_AGGBLK]
+    count = blktab[agg_block, 0, TAG_COUNT]+0
+    offset = blktab[agg_block, 0, TAG_OFFSET]+0
     if (count <= 0)
         error(ME() ": Insufficient elements in List '" lis "'")
     else if (count == 1)
@@ -11377,10 +11515,10 @@ function xeq_cmd__shift(args,
     else {
         # Delete one (first) element from left side
         slot = 1
-        delete blktab[agg_block, slot+offset, "slot_type"]
-        delete blktab[agg_block, slot+offset, "slot_value"]
-        blktab[agg_block, 0, "count"]--
-        blktab[agg_block, 0, "offset"]++
+        delete blktab[agg_block, slot+offset, TAG_SLTYPE]
+        delete blktab[agg_block, slot+offset, TAG_SLVAL]
+        blktab[agg_block, 0, TAG_COUNT]--
+        blktab[agg_block, 0, TAG_OFFSET]++
     }
     dbg__print("parse", 5, "(xeq_cmd__shift) END")
 }
@@ -11420,15 +11558,15 @@ function xeq_cmd__split(args,
 
     # Check array LIST.
     level = info__create_from_text(lis, lisinfo)
-    ins = info__get(lisinfo, "ns")
+    ins = info__get(lisinfo, TAG_NS)
     info__gate(OP_UPDATE, TYPE_LIST, lisinfo, ins, LEVEL(), ME(), TRUE)
     lis__clear(ins, lis, level)
-    agg_block = symtab[ins, lis, NOKEY, level, "agg_block"]
+    agg_block = symtab[ins, lis, NOKEY, level, TAG_AGGBLK]
 
     # Do split
     info__create_from_text(sym, syminfo)
-    if ((ins2 = info__get(syminfo, "ns")) == EMPTY)
-        ins2 = syminfo["ns"] = NS()
+    if ((ins2 = info__get(syminfo, TAG_NS)) == EMPTY)
+        ins2 = syminfo[TAG_NS] = NS()
     # if (! info__get(syminfo, "defined"))
     #     error(sprintf("%s: Symbol '%s' is not defined", ME(), sym))
     info__gate(OP_READ, TYPE_SYMBOL, syminfo, ins2, LEVEL(), ME(), TRUE)
@@ -11440,7 +11578,7 @@ function xeq_cmd__split(args,
                        : split(val, tmparr)
         for (k = 1; k <= count; k++)
             blk_append(agg_block, OBJ_TEXT, tmparr[k])
-        #blktab[agg_block, 0, "count"] = count
+        #blktab[agg_block, 0, TAG_COUNT] = count
     }
 
     dbg__print("cmd", 3, sprintf("(xeq_cmd__split) END"))
@@ -11600,11 +11738,11 @@ function xeq_cmd__traceon(args,
 function xeq_cmd__typeout(args,
                           src_block)
 {
-    if (stk_empty_p(__source_stack))
+    if (stk__empty_p(__source_stack))
         panic("(xeq_cmd__typeout) Source stack is empty")
 
-    src_block = stk_top(__source_stack)
-    blktab[src_block, 0, "atmode"] = MODE_AT_LITERAL
+    src_block = stk__top(__source_stack)
+    blktab[src_block, 0, TAG_ATMODE] = MODE_AT_LITERAL
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
 
@@ -11652,9 +11790,9 @@ function xeq_cmd__undefine(args,
     #     error("(xeq_cmd__undefine) '" name "' not found")
     # }
     level = info__create_from_text(name, info)
-    type = info__get(info, "type")
-    if ((ins = info__get(info, "ns")) == EMPTY)
-        ins = info["ns"] = NS()
+    type = info__type(info)
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
+        ins = info[TAG_NS] = NS()
     # if (level != LEVEL())
     #     print_stderr(sprintf("%s: level=%d, LEVEL()=%d, what to do?",
     #                          ME(), level, LEVEL()))
@@ -11773,11 +11911,11 @@ function xeq_cmd__unshift(args,
 {
     list = args["LIST"]
     info__create_from_text(list, info)
-    if ((ins = info__get(info, "ns")) == EMPTY)
-        ins = info["ns"] = NS()
+    if ((ins = info__get(info, TAG_NS)) == EMPTY)
+        ins = info[TAG_NS] = NS()
     if (list != "__INCPATH__" && list != "__NSPATH__")
         info__gate(OP_UPDATE, TYPE_LIST, info, ins, LEVEL(), ME(), TRUE)
-    ins    = info__get(info, "ns")
+    ins    = info__get(info, TAG_NS)
     iname  = info__get(info, "name")
     ilevel = info__get(info, "level")
 
@@ -11786,7 +11924,7 @@ function xeq_cmd__unshift(args,
             oldip = sys__read("__INCPATH__", NOKEY)
             sys__write("__INCPATH__", args["ITEM", i] (!emptyp(oldip) ? TOK_COLON : EMPTY) oldip)
         } else if (list == "__NSPATH__") {
-            stk_push(__ns_stack, args["ITEM", i])
+            stk__push(__ns_stack, args["ITEM", i])
         } else
             lis__prepend(ins, iname, ilevel, args["ITEM", i])
 }
@@ -11822,11 +11960,11 @@ function parse__while(                 name, while_block, body_block, pstat)
 
     blktab[while_block, 0, "condition"]  = $0
     blktab[while_block, 0, "inv_cond"]   = (name == "@__m2__::until")
-    blktab[while_block, 0, "body_block"] = body_block
-    blktab[while_block, 0, "dstblk"]     = body_block
-    blktab[while_block, 0, "blkvalid"]   = FALSE
+    blktab[while_block, 0, TAG_BDYBLK] = body_block
+    blktab[while_block, 0, TAG_DSTBLK]     = body_block
+    blktab[while_block, 0, TAG_BVALID]   = FALSE
     dbg__print_block("while", 7, while_block, "(parse__while) while_block")
-    stk_push(__parse_stack, while_block) # Push it on to the parse_stack
+    stk__push(__parse_stack, while_block) # Push it on to the parse_stack
 
     dbg__print("while", 5, "(parse__while) CALLING parse()")
     pstat = parse() # parse() should return after it encounters @endif
@@ -11855,9 +11993,9 @@ function parse__endwhile(                    while_block)
                                DSTBLK(), ppf__1flag(ATMODE())))
     if (check_parse_stack(BLK_WHILE) != ERR_OKAY)
         error("@endwhile: Parse error: " ppf__msg())
-    while_block = stk_pop(__parse_stack)
+    while_block = stk__pop(__parse_stack)
 
-    blktab[while_block, 0, "blkvalid"] = TRUE
+    blktab[while_block, 0, TAG_BVALID] = TRUE
     lower_level()
     return while_block
 }
@@ -11868,18 +12006,18 @@ function xeq__BLK_WHILE(while_block,
                         while_line)
 {
     block_type = blk_type(while_block)
-    while_line = blktab[while_block, 0, "line"]
+    while_line = blktab[while_block, 0, TAG_LINE]
     dbg__print("while", 3, sprintf("(xeq__BLK_WHILE) START dstblk=%d, while_block=%d, type=%s",
                                DSTBLK(), while_block, ppf__1flag(block_type)))
 
     dbg__print_block("while", 7, while_block, "(xeq__BLK_WHILE) while_block")
     if ((block_type != BLK_WHILE) || \
-        (blktab[while_block, 0, "blkvalid"] != TRUE))
+        (blktab[while_block, 0, TAG_BVALID] != TRUE))
         panic("(xeq__BLK_WHILE) Bad while_block config", EMPTY, while_line)
 
     # Evaluate condition, determine if TRUE/FALSE and also
     # which block to follow.  For now, always take TRUE path
-    body_block = blktab[while_block, 0, "body_block"]
+    body_block = blktab[while_block, 0, TAG_BDYBLK]
     condition  = blktab[while_block, 0, "condition"]
     negate     = blktab[while_block, 0, "inv_cond"]
     condval    = evaluate_boolean(condition, negate)
@@ -11924,7 +12062,7 @@ function ppf__while(while_block,
 {
     buf = (blktab[while_block, 0, "inv_cond"] ? "@until " : "@while ") \
           blktab[while_block, 0, "condition"] TOK_NEWLINE \
-          ppf__block(blktab[while_block, 0, "body_block"]) TOK_NEWLINE \
+          ppf__block(blktab[while_block, 0, TAG_BDYBLK]) TOK_NEWLINE \
           "@endwhile"
     return buf
 }
@@ -11936,10 +12074,10 @@ function ppf__BLK_WHILE(blknum)
                    "  condition   : '%s'\n"     \
                    "  inv_cond    : %s\n"       \
                    "  body_block  : %d",
-                   ppf__bool(blktab[blknum, 0, "blkvalid"]),
+                   ppf__bool(blktab[blknum, 0, TAG_BVALID]),
                    blktab[blknum, 0, "condition"],
                    blktab[blknum, 0, "inv_cond"],
-                   blktab[blknum, 0, "body_block"])
+                   blktab[blknum, 0, TAG_BDYBLK])
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
 
@@ -12004,13 +12142,13 @@ function ship_out(obj_type, obj,
         dbg__print("ship_out", 3, sprintf("(ship_out) RETURNED FROM execute__invoc(%d)", obj))
 
     } else if (obj_type == OBJ_LITERAL) {
-        src_block = stk_top(__source_stack)
-        atmode = blktab[src_block, 0, "atmode"]
-        blktab[src_block, 0, "atmode"] = MODE_AT_LITERAL
+        src_block = stk__top(__source_stack)
+        atmode = blktab[src_block, 0, TAG_ATMODE]
+        blktab[src_block, 0, TAG_ATMODE] = MODE_AT_LITERAL
         dbg__print("ship_out", 5, sprintf("(ship_out) CALLING execute__text(obj)"))
         execute__text(obj)
         dbg__print("ship_out", 5, sprintf("(ship_out) RETURNED FROM execute__text(obj)"))
-        blktab[src_block, 0, "atmode"] = atmode
+        blktab[src_block, 0, TAG_ATMODE] = atmode
 
     } else if (obj_type == OBJ_TEXT) {
         dbg__print("ship_out", 5, sprintf("(ship_out) CALLING execute__text(obj)"))
@@ -12034,7 +12172,7 @@ function ship_out_to_file(block, file,
         panic(sprintf("(ship_out_to_file) Block %d has type %s, not AGG",
                       block, ppf__1flag(blk_type(block))))
 
-    lim = blktab[block, 0, "count"]
+    lim = blktab[block, 0, TAG_COUNT]
     for (i = 1; i <= lim; i++) {
         slot_type = blk_ll_slot_type(block, i)
         if (slot_type != OBJ_TEXT && slot_type != OBJ_LITERAL)
@@ -12313,14 +12451,14 @@ function _c3_factor3(evalp,
             return e
         } else {
             info__create_from_text(e2, info)
-            if (info__get(info, "type") == TYPE_SYMBOL &&
+            if (info__type(info) == TYPE_SYMBOL &&
                 info__get(info, "defined") == TRUE) {
                 e = info__get(info, "value")
                 dbg__print("expr", 7, sprintf("(_c3_factor3) Symbol '%s' => %s", e2, e))
                 return e
-            } else if (info__get(info, "type") == TYPE_SEQUENCE &&
+            } else if (info__type(info) == TYPE_SEQUENCE &&
                        info__get(info, "defined") == TRUE) {
-                e = seq_ll_read_ns(info__get(info, "ns"), e2)
+                e = seq_ll_read_ns(info__get(info, TAG_NS), e2)
                 dbg__print("expr", 7, sprintf("(_c3_factor3) Sequence '%s' => %s", e2, e))
                 return e
             } else
@@ -12572,7 +12710,7 @@ function mth__tan(e,    c)
 #*****************************************************************************
 function dosubs(s,
                 expand, i, j, L, M, nparam, p, pval, param, R, fn,
-                x, inc_dec, pre_post, subcmd, lfn, incr, wrkm,
+                x, inc_dec, pre_post, lfn, incr, wrkm,
                 fninfo, level, macro, retval)
 {
     trace(TRACE_COMMAND, "dosubs", sprintf("[Execute] dosubs('%s')", s))
@@ -12657,7 +12795,7 @@ function dosubs(s,
 # macro["fn"]        = function name, 1st param, as in urtext, maybe qualified
 # macro["okay"]      = TRUE/FALSE
 # macro["name"]      = plain function name, any namespace removed
-# macro["ns"]        = namespace, or "" if plain name
+# macro[TAG_NS]        = namespace, or "" if plain name
 # macro["qual"]      = TRUE if "::" seen in fn
 # macro["urtext"]    = original M text
 #
@@ -12687,11 +12825,11 @@ function macro_initialize(macro, urtext,
         fn = substr(fn, 1, br - 1)
     if (macro["qual"] = (q = index(fn, TOK_NS_QUAL)) > 0) {
         # ns::name
-        macro["ns"]   = substr(fn, 1, q-1)
+        macro[TAG_NS]   = substr(fn, 1, q-1)
         macro["name"] = substr(fn, q+2)
     } else {
         # name
-        macro["ns"]   = EMPTY
+        macro[TAG_NS]   = EMPTY
         macro["name"] = fn
     }
     dbg__print("dosubs", 4, sprintf("(macro_initialize) fn='%s'", fn))
@@ -12811,9 +12949,9 @@ function macro_expand(macro,
         macro["errtext"] = info__get(fninfo, "errtext")
         return
     }
-    fntype = info__get(fninfo, "type")
+    fntype = info__type(fninfo)
     fncode = info__get(fninfo, "code")
-    fnns   = info__get(fninfo, "ns")
+    fnns   = info__get(fninfo, TAG_NS)
     fnname = info__get(fninfo, "name")
     dbg__print("dosubs", 5, "(macro_expand) fninfo[" fnns TOK_NS_QUAL fnname "] => " ppf__1flag(fntype))
 
@@ -12836,11 +12974,11 @@ function macro_expand(macro,
         # Quick check to make sure fninfo is okay
         if (fntype != TYPE_FUNCTION)
             panic("(macro_expand) not TYPE_FUNCTION?")
-        stk_push(__me_stack, TOK_AT fnname TOK_AT)
+        stk__push(__me_stack, TOK_AT fnname TOK_AT)
 
         # See if arguments are compatible with the signature
         split("", invoc)
-        invoc["nparam"] = 0
+        invoc[TAG_NPARAM] = 0
         invoc["remaining"] = invoc["urtext"] = TOK_AT M
         dbg__print("sig", 4, "(macro_expand) INVOCATION='" invoc["urtext"] "@'")
         if (! zig__21validate_invocation(invoc, fninfo))
@@ -12850,16 +12988,16 @@ function macro_expand(macro,
         # Convert invoc[] to fnargs[]
         split("", fnargs)
         # fnargs[...] = xval[...]
-        fnargs[0, "ns"]    = invoc["ns"]
+        fnargs[0, TAG_NS]    = invoc[TAG_NS]
         fnargs[0, "name"]  = invoc["name"]
         fnargs[0, "narg"]  = invoc["narg"]
         fnargs[0, "nelem"] = invoc["nelem"]
 
-        nvc_nparam = invoc["nparam"]
+        nvc_nparam = invoc[TAG_NPARAM]
         split("", nvc_pval)
         for (nvc_i = 1; nvc_i <= nvc_nparam; nvc_i++) {
-            nvc_pname = invoc["param", nvc_i, "pname"]
-            nvc_pcode = invoc["param", nvc_i, "pcode"]
+            nvc_pname = invoc["param", nvc_i, TAG_PNAME]
+            nvc_pcode = invoc["param", nvc_i, TAG_PCODE]
             nvc_type  = first(nvc_pcode)
 
             if (nvc_type == TYPE_SYMBOL) {
@@ -12867,7 +13005,7 @@ function macro_expand(macro,
                     nvc_pval[nvc_i, 0] = invoc["param", nvc_i, "value"]
                 else
                     nvc_pval[nvc_i, 0] = dosubs(invoc["param", nvc_i, "value"])
-                if (nvc_pval[nvc_i, 0] == EMPTY && invoc["param", nvc_i, "optional"] != TRUE)
+                if (nvc_pval[nvc_i, 0] == EMPTY && invoc["param", nvc_i, TAG_POPT] != TRUE)
                     error("Parameter '" nvc_pname "' requires a value")
 
                 if (flag_1true_p(nvc_pcode, FLAG_INTEGER)) {
@@ -12955,15 +13093,17 @@ function macro_expand(macro,
                                      ? exp_fn__mid(fnargs) \
             : (fnname == "mjd")      ? exp_fn__mjd(fnargs) \
             : (fnname == "mktemp")   ? exp_fn__mktemp(fnargs) \
-            : (fnname == "ns")       ? NS() \
+            : (fnname == TAG_NS)       ? NS() \
             : (fnname == "ord")      ? exp_fn__ord(fnargs) \
             : (fnname == "rem" || fnname == "srem") ? EMPTY \
             : (fnname == "right")    ? exp_fn__right(fnargs) \
             : (fnname == "rot13")    ? exp_fn__rot13(fnargs) \
+            : (fnname == "shl")      ? user_shell() \
             : (fnname == "sig")      ? exp_fn__sig(fnargs) \
             : (fnname == "space" || fnname == "spaces" || \
                fnname ==  "tab"  || fnname == "tabs") \
                                      ? exp_fn__spaces(fnargs) \
+            : (fnname == "sshl")     ? safe_shell() \
             : (fnname == "strftime") ? exp_fn__strftime(fnargs) \
             : (fnname == "tmpdir")   ? tmpdir() \
             : (fnname == "trim" || fnname == "ltrim" || fnname == "rtrim") \
@@ -12974,11 +13114,11 @@ function macro_expand(macro,
             : error(ME() ": Function '" fnname "' not handled")
 
         macro_set_expansion(macro, expand)
-        stk_pop(__me_stack)
+        stk__pop(__me_stack)
 
     # Check if it's an array
-    } else if (info__get(fninfo, "lexvalid") &&
-               info__get(fninfo, "type") == TYPE_ARRAY) {
+    } else if (info__get(fninfo, "lex_valid") &&
+               info__type(fninfo) == TYPE_ARRAY) {
         macro_set_expansion(macro, info__get(fninfo, "value"))
 
         # Check if it's a User Command
@@ -12995,11 +13135,11 @@ function macro_expand(macro,
         orf = __return_found;     __return_found = FALSE
         orh = __return_has_val_p; __return_has_val_p = FALSE
         orv = __return_value;     __return_value = EMPTY
-        stk_push(__me_stack, TOK_AT fn)
+        stk__push(__me_stack, TOK_AT fn)
         execute__invoc(invoc_block)
         if (strictp("def") && (! __return_found || ! __return_has_val_p))
             error(ME() ": Command did not return a value")
-        stk_pop(__me_stack)
+        stk__pop(__me_stack)
 
         macro_set_expansion(macro, __return_value)
         __return_found     = orf
@@ -13007,12 +13147,12 @@ function macro_expand(macro,
         __return_value     = orv
 
     # <SOMETHING ELSE> : Call a user-defined macro, handles arguments
-    } else if (info__get(fninfo, "type") == TYPE_SYMBOL &&
+    } else if (info__type(fninfo) == TYPE_SYMBOL &&
                info__get(fninfo, "defined") == TRUE) {
         macro_set_expansion(macro, substitute_params(info__get(fninfo, "value"), nparam, param))
 
     # Check if it's a sequence
-    } else if (info__get(fninfo, "type") == TYPE_SEQUENCE &&
+    } else if (info__type(fninfo) == TYPE_SEQUENCE &&
                info__get(fninfo, "defined") == TRUE) {
         dbg__print("dosubs", 3, "(macro_expand) It's a sequence")
         # Check for pre/post increment/decrement.
@@ -13025,12 +13165,12 @@ function macro_expand(macro,
             #   | ++foo    |       -1 |      +1 |
             #   | foo--    |       +1 |      -1 |
             #   | foo++    |       +1 |      +1 |
-            incr = symtab[fnns, fnname, EMPTY, ROOT_LEVEL, "incr"]
+            incr = symtab[fnns, fnname, EMPTY, ROOT_LEVEL, TAG_SEQINC]
             # Handle prefix increment/decrement
             if (pre_post == -1)
                 seq_ll_incr_ns(fnns, fnname, incr * inc_dec)
             # Insert current value with desired formatting
-            macro_set_expansion(macro, m2_sprintf(symtab[fnns, fnname, EMPTY, ROOT_LEVEL, "fmt"],
+            macro_set_expansion(macro, m2_sprintf(symtab[fnns, fnname, EMPTY, ROOT_LEVEL, TAG_SEQFMT],
                                                   seq_ll_read_ns(fnns, fnname)))
             # Handle postfix increment/decrement
             if (pre_post == +1)
@@ -13056,7 +13196,7 @@ function macro_expand(macro,
                 } else if (subcmd == "nextval") {
                     # - nextval :: Increment and return new value of
                     # counter.  No prefix/suffix.
-                    seq_ll_incr_ns(fnns, fnname, symtab[fnns, fnname, EMPTY, ROOT_LEVEL, "incr"])
+                    seq_ll_incr_ns(fnns, fnname, symtab[fnns, fnname, EMPTY, ROOT_LEVEL, TAG_SEQINC])
                     macro_set_expansion(macro, seq_ll_read_ns(fnns, fnname))
                 } else
                     error(sprintf("Bad parameters in '%s'%s",
@@ -13070,7 +13210,7 @@ function macro_expand(macro,
 
     # Check fninfo for ARRAY[] or LIST[]
     } else if ( \
-        info__get(fninfo, "lexvalid") == TRUE &&
+        info__get(fninfo, "lex_valid") == TRUE &&
         (fntype == TYPE_ARRAY || fntype == TYPE_LIST) &&
         info__get(fninfo, "nparts") == 2 &&
         length(info__get(fninfo, "key")) > 0 &&
@@ -13082,7 +13222,7 @@ function macro_expand(macro,
 
     # Check fninfo for ARRAY or LIST
     } else if ( \
-        info__get(fninfo, "lexvalid") == TRUE &&
+        info__get(fninfo, "lex_valid") == TRUE &&
         (fntype == TYPE_ARRAY || fntype == TYPE_LIST) &&
         info__get(fninfo, "nparts") == 1 &&
         length(info__get(fninfo, "key")) == 0 &&
@@ -13265,9 +13405,9 @@ function nam__qualify(text,
                       ppf__msg(), VERBOSE() ? " [nam__qualify]" : ""))
 
     name = info__get(info, "name")
-    ns   = info__get(info, "ns")
+    ns   = info__get(info, TAG_NS)
     if (ns == EMPTY)
-        ns = info["ns"] = double_underscores_p(name) ? M2_SYSNS : NS()
+        ns = info[TAG_NS] = double_underscores_p(name) ? M2_SYSNS : NS()
     key = info__get(info, "has_bracket") ? TOK_LBRACKET info__get(info, "key") TOK_RBRACKET : EMPTY
     retval = pre ns TOK_NS_QUAL name key post
     dbg__print("qual", 4, sprintf("(nam__qualify) text='%s' => '%s'",
@@ -13299,7 +13439,7 @@ function execute__invoc(invoc_block,
                         type)
 {
     dbg__print("sig", 4, "(execute__invoc) I want to execute '" \
-                 blktab[invoc_block, 0, "ns"] TOK_NS_QUAL \
+                 blktab[invoc_block, 0, TAG_NS] TOK_NS_QUAL \
                  blktab[invoc_block, 0, "name"] "', okay?")
     type = first(blktab[invoc_block, 0, "code"])
 
@@ -13393,7 +13533,7 @@ function exp_fn__boolval(args,
         }
 
         info__create_from_text(p, syminfo)
-        if (info__get(syminfo, "lexvalid")) {
+        if (info__get(syminfo, "lex_valid")) {
             # It's a valid name -- now see if it's defined or not.
             # If not, check if we're in strict mode (error) or not.
             if (info__get(syminfo, "defined"))
@@ -13575,7 +13715,7 @@ function exp_fn__divnl(args,
     stream = (args[0, "narg"] == 0) ? DIVNUM() : args["STREAM"]
     if (stream <= 0 || !stream_block_exists_p(stream))
         return 0
-    return blktab[stream_block(stream), 0, "count"]
+    return blktab[stream_block(stream), 0, TAG_COUNT]
 }
 # = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
 
@@ -13958,7 +14098,7 @@ function exp_fn__ifdef(args,
     # Get symbol name (x) which will be handed to defined()
     x = args["SYM"]
     info__create_from_text(x, syminfo)
-    if (! info__get(syminfo, "lexvalid"))
+    if (! info__get(syminfo, "lex_valid"))
         error(sprintf("%s: Name '%s' not valid%s",
                       ME(), x, VERBOSE() ? TOK_NEWLINE $0 : EMPTY))
 
@@ -14146,7 +14286,7 @@ function exp_fn__join(args,
     lis = args["LIST"]
 
     level = info__create_from_text(lis, info)
-    ins = info__get(info, "ns")
+    ins = info__get(info, TAG_NS)
     info__gate(OP_READ, PTYPE_GROUP, info, ins, level, ME(), TRUE)
 
     info__create_from_text("__m2__::__FS__", fsinfo)
@@ -14165,13 +14305,13 @@ function exp_fn__join(args,
     if (info__get(info, "nparts") == 2)
         error(sprintf("%s: Array name '%s' cannot have subscripts",
                       ME(), lis))
-    ins  = info__get(info, "ns")
+    ins  = info__get(info, TAG_NS)
 
     # Now call nam__lookup(info).  Must be TYPE_ARRAY && !FLAG_SYSTEM
     # if (level == NAME_NOT_FOUND)
     #     error(sprintf("%s: Name '%s' not found", "@" M "@", lis))
     # if (info__get(info, "group") == FALSE)
-    #     error(sprintf("%s: Name '%s' has type %s, not Array or List", "@" M "@", lis, info__get(info, "type")))
+    #     error(sprintf("%s: Name '%s' has type %s, not Array or List", "@" M "@", lis, info__type(info)))
     info__gate(OP_READ, PTYPE_GROUP, info, ins, level, ME(), TRUE)
     code = info__get(info, "code")
     size = grp__size(info)
@@ -14179,12 +14319,12 @@ function exp_fn__join(args,
     retval = ""
     if (size > 0) {
         # Build return string
-        if (info__get(info, "type") == TYPE_LIST) {
+        if (info__type(info) == TYPE_LIST) {
             # It's a block array - Get its agg_block
-            if (! ((ins, lis, NOKEY, level, "agg_block") in symtab))
+            if (! ((ins, lis, NOKEY, level, TAG_AGGBLK) in symtab))
                 panic(sprintf("(exp_fn__join) Could not find [%s, '%s','%s',%d,'agg_block'] in symtab",
                               ins, lis, NOKEY, level))
-            agg_block = symtab[ins, lis, NOKEY, level, "agg_block"]
+            agg_block = symtab[ins, lis, NOKEY, level, TAG_AGGBLK]
             # Inject the values
             for (i = 1; i <= size; i++) {
                 # Make sure slot holds text
@@ -14200,7 +14340,7 @@ function exp_fn__join(args,
                 if (f[SFN_NS] == ins &&
                     f[SFN_NAME] == lis &&
                     f[SFN_LEVEL] == level &&
-                    f[SFN_TAG] == "symval") {
+                    f[SFN_TAG] == TAG_SYMVAL) {
                     #print f[SFN_KEY]
                     keys[f[SFN_KEY]] = 1
                 }
@@ -14550,7 +14690,7 @@ function exp_fn__rot13(args,
     result = ""
     p = args["VAL"]
     info__create_from_text(p, info)
-    if (info__get(info, "type") == TYPE_SYMBOL &&
+    if (info__type(info) == TYPE_SYMBOL &&
         info__get(info, "defined") == TRUE)
         p = info__get(info, "value")
 
@@ -14584,29 +14724,29 @@ function exp_fn__sig(args,
     name = args["NAME"]
     #print_stderr("name='" name "'")
     info__create_from_text(name, info)
-    type  = info__get(info, "type")
+    type  = info__type(info)
     if (type == TYPE_COMMAND || type == TYPE_FUNCTION) {
-        ns    = info__get(info, "ns")
+        ns    = info__get(info, TAG_NS)
         name  = info__get(info, "name") # should be the same...
         level = info__get(info, "level")
-        sigobj_nparam = namtab[ns, name, level, "nparam"]
+        sigobj_nparam = namtab[ns, name, level, TAG_NPARAM]
     } else if (type == TYPE_USER) {
-        user_block = info__get(info, "user_block")
+        user_block = info__get(info, TAG_USRBLK)
         # print_stderr("(SIG) user_block=" user_block)
-        sigobj_nparam = blktab[user_block, 0, "nparam"]
+        sigobj_nparam = blktab[user_block, 0, TAG_NPARAM]
     } else
         error(sprintf("%s: Name '%s' must be {Command,User,Function}%s",
                       ME(), name, VERBOSE() ? TOK_NEWLINE $0 : EMPTY))
     # print_stderr("sigobj_nparam=" sigobj_nparam)
     # for (i = 1; i <= sigobj_nparam; i++)
-    #     print_stderr("param[" i "].pname='" blktab[user_block, i, "pname"] "'")
+    #     print_stderr("param[" i "].pname='" blktab[user_block, i, TAG_PNAME] "'")
 
     # Get param names depending on object type
     split("", param_names)
     for (i = 1; i <= sigobj_nparam; i++)
         param_names[i] = (type == TYPE_COMMAND ||
-                          type == TYPE_FUNCTION) ? namtab[ns, name, level, "P", i, "pname"] \
-                       : (type == TYPE_USER)     ? blktab[user_block, i, "pname"]           \
+                          type == TYPE_FUNCTION) ? namtab[ns, name, level, "P", i, TAG_PNAME] \
+                       : (type == TYPE_USER)     ? blktab[user_block, i, TAG_PNAME]           \
                        : panic(sprintf("%s: Bad parameters in '%s'%s",
                                        ME(), $0, VERBOSE() ? TOK_NEWLINE $0 : EMPTY))
 
@@ -14921,13 +15061,13 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
     __regexp[":rest"]     = __regexp[":string"] = ".*"
 
     # Various stacks
-    __line_stack[0]       = 0;    __line_stack["name"]   = "line_stack"
-    __me_stack[0]         = 0;    __me_stack["name"]     = "me_stack"  # :-)
-    __msg_stack[0]        = 0;    __msg_stack["name"]    = "msg_stack"
-    __ns_stack[0]         = 0;    __ns_stack["name"]     = "ns_stack"
-    __parse_stack[0]      = 0;    __parse_stack["name"]  = "parse_stack"
-    __source_stack[0]     = 0;    __source_stack["name"] = "source_stack"
-    __stream_stack[0]     = 0;    __stream_stack["name"] = "stream_stack"
+    stk__init(__line_stack,   "line_stack")
+    stk__init(__me_stack,     "me_stack")
+    stk__init(__msg_stack,    "msg_stack")
+    stk__init(__ns_stack,     "ns_stack");      __ns_stack["min_size"] = 2
+    stk__init(__parse_stack,  "parse_stack")
+    stk__init(__source_stack, "source_stack")
+    stk__init(__stream_stack, "stream_stack")
 
     # Global variables
     split("", __btoken)
@@ -14936,8 +15076,8 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
     __parse_depth         = ROOT_LEVEL
 
     srand()                     # Seed random number generator
-    stk_push(__ns_stack, M2_SYSNS)
-    stk_push(__ns_stack, M2_NS)
+    stk__push(__ns_stack, M2_SYSNS)
+    stk__push(__ns_stack, M2_NS)
     __m2_config_flags = flag_set_clear(PTYPE_ANY,
                                        # Set these:
                                        MODE_HOOKS_ENABLED MODE_TEXT_PRINT  MODE_XEQ_NORMAL,
@@ -14964,10 +15104,10 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
 
     # Set up terminal to receive output as stream 0 (default)
     div2blktab[0] = TERMINAL
-    stk_push(__stream_stack, TERMINAL) # sets __DIVNUM__
+    stk__push(__stream_stack, TERMINAL) # sets __DIVNUM__
     __block_cnt = -1                   # blk_new() increments first,
     __terminal = blk_new(BLK_TERMINAL) # so __terminal == block 0
-    stk_push(__parse_stack, __terminal)
+    stk__push(__parse_stack, __terminal)
     __wrap_block = blk_new(BLK_AGG)    # holds @wrap text
 
     # Set up some symbols that depend on external programs
@@ -15095,6 +15235,7 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
         _cons = 2*i+2
         __tagtab[_tag_array[_tag]] = int(_tag_array[_cons])
     }
+    M2_SIG_END = ":__end__"
 
     # BUILT-IN COMMANDS & FUNCTIONS // SIGNATURES
     # They are similar to symbols but with optional parameter handling
@@ -15203,6 +15344,8 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
         FLAG_IMMEDIATE "nextfile"    "{ :void }"                                             SUBSEP \
         TYPE_FUNCTION  "ns"          "{ :void }"                                             SUBSEP \
         TYPE_COMMAND   "nsinclude"   "{ FILE:filename }"                                     SUBSEP \
+        TYPE_COMMAND   "nspop"       "{ :void }"                                             SUBSEP \
+        TYPE_COMMAND   "nspush"      "{ NAMESPACE:name! }"                                   SUBSEP \
         FLAG_IMMEDIATE "of"          "{ TEXT:rest! }"                                        SUBSEP \
         TYPE_FUNCTION  "ord"         "{ VAL:string }"                                        SUBSEP \
         FLAG_IMMEDIATE "otherwise"   "{ :void }"                                             SUBSEP \
@@ -15230,6 +15373,7 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
         TYPE_COMMAND   "sfiledefine" "{ NAME:lval FILE:filename }"                           SUBSEP \
         FLAG_IMMEDIATE "shell"       "{ DELIM:string :optional PROG:rest }"                  SUBSEP \
         TYPE_COMMAND   "shift"       "{ LIST:name! }"                                        SUBSEP \
+        TYPE_FUNCTION  "shl"         "{ :void }"                                             SUBSEP \
         TYPE_FUNCTION  "sig"         "{ NAME:name! }"                                        SUBSEP \
         TYPE_COMMAND   "simport"     "{ LIB:name! FILE:filename }"                           SUBSEP \
         TYPE_COMMAND   "sinclude"    "{ FILE:filename }"                                     SUBSEP \
@@ -15244,6 +15388,7 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
         TYPE_FUNCTION  "sprintf"     "{ FMT:string :optional :repeat ARG:string }"           SUBSEP \
         TYPE_FUNCTION  "srem"        "{ :optional COMMENT:rest }"                            SUBSEP \
         TYPE_FUNCTION  "srjust"      "{ SYM:name! :optional WIDTH:integer }"                 SUBSEP \
+        TYPE_FUNCTION  "sshl"        "{ :void }"                                             SUBSEP \
         TYPE_FUNCTION  "strftime"    "{ FORMAT:rest }"                                       SUBSEP \
         TYPE_FUNCTION  "substr"      "{ SYM:name! BEGIN:int :optional LENGTH:int }"          SUBSEP \
         TYPE_COMMAND   "syscmd"      "{ CMDLINE:rest }"                                      SUBSEP \
@@ -15294,14 +15439,14 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
         # print_stderr("(initialize) At compile time:" ppf__BLK(sig_block))
 
         nam_ll_write_ns(M2_SYSNS, name, ROOT_LEVEL, type)
-        namtab[M2_SYSNS, name, ROOT_LEVEL, "nparam"] = nparam = param[0, "nparam"]
-        namtab[M2_SYSNS, name, ROOT_LEVEL, "sig_block"] = sig_block
+        namtab[M2_SYSNS, name, ROOT_LEVEL, TAG_NPARAM] = nparam = param[0, TAG_NPARAM]
+        namtab[M2_SYSNS, name, ROOT_LEVEL, TAG_SIGBLK] = sig_block
         for (p = 1; p <= nparam; p++) {
-            namtab[M2_SYSNS, name, ROOT_LEVEL, "P", p, "pname"]    = param[p, "pname"]
-            namtab[M2_SYSNS, name, ROOT_LEVEL, "P", p, "pcode"]    = param[p, "pcode"]
-            namtab[M2_SYSNS, name, ROOT_LEVEL, "P", p, "tag"]      = param[p, "tag"]
-            namtab[M2_SYSNS, name, ROOT_LEVEL, "P", p, "optional"] = param[p, "optional"]
-            namtab[M2_SYSNS, name, ROOT_LEVEL, "P", p, "defvalue"] = param[p, "defvalue"]
+            namtab[M2_SYSNS, name, ROOT_LEVEL, "P", p, TAG_PNAME]    = param[p, TAG_PNAME]
+            namtab[M2_SYSNS, name, ROOT_LEVEL, "P", p, TAG_PCODE]    = param[p, TAG_PCODE]
+            namtab[M2_SYSNS, name, ROOT_LEVEL, "P", p, TAG_PTAG]      = param[p, TAG_PTAG]
+            namtab[M2_SYSNS, name, ROOT_LEVEL, "P", p, TAG_POPT] = param[p, TAG_POPT]
+            namtab[M2_SYSNS, name, ROOT_LEVEL, "P", p, TAG_PDEFV] = param[p, TAG_PDEFV]
         }
     }
 
@@ -15317,7 +15462,7 @@ function initialize(    get_date_cmd, d, dateout, array, elem, i, date_ok,
 # 16 January, 1992
 # 20 July, 1992, revised
 # Also initializes symbol "char::<ASCII>"
-function initialize_ord(    low, high, i, t, char_ns, n, ascii_arr, name, acode)
+function initialize_ord(    low, high, i, t, n, ascii_arr, name, acode)
 {
     low = sprintf("%c", 7)      # BEL is ascii 7
     if (low == "\a") {          # regular ascii
@@ -15330,7 +15475,6 @@ function initialize_ord(    low, high, i, t, char_ns, n, ascii_arr, name, acode)
         low = 0
         high = 255
     }
-    char_ns = "char"
     split("SOH STX ETX EOT ENQ ACK BEL BS "  \
           "HT  LF  VT  FF  CR  SO  SI  DLE " \
           "DC1 DC2 DC3 DC4 NAK SYN ETB CAN " \
@@ -15340,16 +15484,16 @@ function initialize_ord(    low, high, i, t, char_ns, n, ascii_arr, name, acode)
         __ord[t] = i
         if (i >= 1 && i <= 32) {
             # print_stderr(sprintf("%s=%d", ascii_arr[i], i))
-            nam_ll_write_ns(char_ns, ascii_arr[i], ROOT_LEVEL, PTYPE_READONLY_SYMBOL)
-            sym_ll_write_ns(char_ns, ascii_arr[i], NOKEY, ROOT_LEVEL, t)
+            nam_ll_write_ns(M2_CHRNS, ascii_arr[i], ROOT_LEVEL, PTYPE_READONLY_SYMBOL)
+            sym_ll_write_ns(M2_CHRNS, ascii_arr[i], NOKEY, ROOT_LEVEL, t)
         }
     }
     n = split("NUL 0  BELL 7  TAB 9  AT 64  DEL 127", ascii_arr, TOK_SPACE)
     for (i = 0; i < n/2; i++) {
         name  = ascii_arr[2*i+1]
         acode = int(ascii_arr[2*i+2])
-        nam_ll_write_ns(char_ns, name, ROOT_LEVEL, PTYPE_READONLY_SYMBOL)
-        sym_ll_write_ns(char_ns, name, NOKEY, ROOT_LEVEL, sprintf("%c", acode))
+        nam_ll_write_ns(M2_CHRNS, name, ROOT_LEVEL, PTYPE_READONLY_SYMBOL)
+        sym_ll_write_ns(M2_CHRNS, name, NOKEY, ROOT_LEVEL, sprintf("%c", acode))
     }
 }
 
@@ -15420,8 +15564,8 @@ function load_init_files(    old_debug, old_trace)
     # to check.  Be careful to manipulate the symbol table directly!  We
     # don't want to trigger the special __DEBUG__ processing that is
     # baked into sym_ll_write_ns().
-    old_debug = symtab[M2_SYSNS, "__DEBUG__", NOKEY, ROOT_LEVEL, "symval"]
-    symtab[M2_SYSNS, "__DEBUG__", NOKEY, ROOT_LEVEL, "symval"] = FALSE
+    old_debug = symtab[M2_SYSNS, "__DEBUG__", NOKEY, ROOT_LEVEL, TAG_SYMVAL]
+    symtab[M2_SYSNS, "__DEBUG__", NOKEY, ROOT_LEVEL, TAG_SYMVAL] = FALSE
 
     # Also turn off Tracing
     old_trace = sys__read("__TRACE__", NOKEY)
@@ -15443,7 +15587,7 @@ function load_init_files(    old_debug, old_trace)
     sys__write("__NLINE__", 0)
 
     # Restore debugging and tracing, if any, and we're done
-    symtab[M2_SYSNS, "__DEBUG__", NOKEY, ROOT_LEVEL, "symval"] = old_debug
+    symtab[M2_SYSNS, "__DEBUG__", NOKEY, ROOT_LEVEL, TAG_SYMVAL] = old_debug
     sys__write("__TRACE__", old_trace)
     __m2_config_flags = flag_set_clear(__m2_config_flags, INIT_DOTFILES, EMPTY)
 
@@ -15644,7 +15788,7 @@ BEGIN {
     # wraps.  I also can't move this check into end_program(), because
     # that routine might be called during execution with parsers still
     # present on the stack.
-    if (stk_depth(__parse_stack) != 1) {
+    if (stk__depth(__parse_stack) != 1) {
         print_stderr("Parse stack is not empty!")
         dump_parse_stack()
         abend()
@@ -15663,7 +15807,7 @@ function close_open_files(delete_blocks_p,
         #print_stderr("Attempting close of " filename)
         if (filename != STDIN)
             close(filename)
-        blktab[__files[filename], 0, "open"] = FALSE
+        blktab[__files[filename], 0, TAG_OPENP] = FALSE
         if (delete_blocks_p)
             blk_master_delete(__files[filename])
     }
@@ -15697,12 +15841,12 @@ function end_program(diverted_streams_final_disposition,
         # always create a TERMINAL block to receive this data.  Since
         # the program is about to terminate anyway, we don't care about
         # managing the parse stack from here on out.
-        stk_push(__stream_stack, TERMINAL)
+        stk__push(__stream_stack, TERMINAL)
         undivert_all()
     }
 
     # Regardless of exit status, execute any wrapped text/commands
-    if (blktab[__wrap_block, 0, "count"] > 0)
+    if (blktab[__wrap_block, 0, TAG_COUNT] > 0)
         execute__block(__wrap_block)
 
     run_hook("m2_exit")

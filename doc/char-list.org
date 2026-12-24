@@ -27,3 +27,4 @@
 | y | MODE_"IO_SILENT"     | Y | FLAG_"SYSTEM"          | + | "SORT_INTEGER"          |
 | z | BLK_"PARAMETER"      | Z | "OBJ_INVOC"            | - | "SORT_REV_INT"          |
 |   |                      |   |                        | & | TYPE_"COMMAND"          |
+|   |                      |   |                        | / | INIT_"PASSWD"           |
